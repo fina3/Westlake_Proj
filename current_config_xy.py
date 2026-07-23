@@ -91,7 +91,7 @@ def get_config(args):
                     "l2_lambda": args.l2_curr,
                     "l2_lambda_inp": args.l2_inp,
                     "noise_std": 0,
-                    "device": torch.device("cuda:0"),
+                    "device": torch.device("cuda:0" if torch.cuda.is_available() else "cpu"),
                 },
             },
             "num_workers": 0,
