@@ -3,12 +3,35 @@ from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     MultiAgentSing_fullobs,
     MultiAgentSync_noobs,
     MultiAgentSing_noobs,
+    SocialHomeostasis_fullobs,
 )
 from ray.rllib.models import ModelCatalog
 from ray.rllib.agents.ppo import PPOTorchPolicy
-from Customcallback import CustomCallbacks
+from Customcallback import CustomCallbacks, SocialCallbacks
 from simple_rnn_v2_3_2 import AnotherTorchRNNModel
 import torch
+
+
+SOCIAL_CONDITION = "SocialHomeostasis_fullobs"
+
+# Homeostasis parameters for the social task. Every rate lives here, so the
+# dynamics can be retuned without touching the environment code.
+HOMEOSTASIS_CONFIG = {
+    "social_need_min": 0.0,
+    "social_need_max": 1.0,
+    "social_set_point": 0.2,
+    "social_build_rate": 0.001,
+    "social_satiation_rate": 0.005,
+    "solitude_need_min": 0.0,
+    "solitude_need_max": 1.0,
+    "solitude_set_point": 0.1,
+    "solitude_build_rate": 0.002,
+    "solitude_recovery_rate": 0.002,
+    "social_error_weight": 1.0,
+    "solitude_error_weight": 1.0,
+    "homeostatic_reward_scale": 20.0,
+    "movement_cost": 0.01,
+}
 
 
 def get_config(args):
@@ -19,11 +42,15 @@ def get_config(args):
         "randomize": args.randomize_loc,
         "randomize_miss": args.randomize_miss,
     }
+    is_social = args.condition == SOCIAL_CONDITION
+    if is_social:
+        env_config.update(HOMEOSTASIS_CONFIG)
     ENV_CLASSES = {
         "MultiAgentSync_fullobs": MultiAgentSync_fullobs,
         "MultiAgentSing_fullobs": MultiAgentSing_fullobs,
         "MultiAgentSync_noobs": MultiAgentSync_noobs,
         "MultiAgentSing_noobs": MultiAgentSing_noobs,
+        SOCIAL_CONDITION: SocialHomeostasis_fullobs,
     }
 
     env_class = ENV_CLASSES.get(args.condition)
@@ -74,6 +101,12 @@ def get_config(args):
         "create_env_on_driver": True,
     }
 
+    if is_social:
+        # The homeostatic reward is dense, so curiosity is not needed to find
+        # it - and an intrinsic novelty bonus at eta=1.5 would swamp a signal
+        # of order 0.1 per step and reward wandering over regulating.
+        config["exploration_config"] = {"type": "StochasticSampling"}
+
     max_seq_len = 10
 
     # 3) RNN config.
@@ -82,6 +115,12 @@ def get_config(args):
             "multiagent": {
                 "policies": policies,
                 "policy_mapping_fn": policy_mapping_fn,
+                # In the social task agent2 is a stationary target: the env
+                # discards its action, so policy2 stays defined (the evaluation
+                # scripts query it) but is never optimized.
+                "policies_to_train": (
+                    ["policy1"] if is_social else ["policy1", "policy2"]
+                ),
             },
             "model": {
                 "custom_model": "rnn2",
@@ -96,7 +135,7 @@ def get_config(args):
             },
             "num_workers": 0,
             "num_gpus": args.num_gpus,
-            "callbacks": CustomCallbacks,
+            "callbacks": SocialCallbacks if is_social else CustomCallbacks,
         }
     )
 

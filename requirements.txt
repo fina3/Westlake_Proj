@@ -7,3 +7,4 @@ ray[all]==2.2.0
 scipy==1.15.2
 torch==2.0.1
 pydantic<2
+pytest==7.4.4

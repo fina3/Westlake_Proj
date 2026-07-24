@@ -39,6 +39,7 @@ def get_args():
             "MultiAgentSing_fullobs",
             "MultiAgentSync_noobs",
             "MultiAgentSing_noobs",
+            "SocialHomeostasis_fullobs",
         ],
         default="MultiAgentSync_fullobs",
         help="condition choices: non-coop/coop, fullobs/noobs",

@@ -18,11 +18,22 @@ if [[ "${training_phase}" == "non_coop" ]]; then
 
   eval $cmd
 
-# coop phase 
+# coop phase
 elif [[ "${training_phase}" == "coop" ]]; then
   cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train.py --gpu_id ${GPUS} --condition MultiAgentSync_fullobs \
-    --output_dir ${output_dir} --l2_curr 0.1 --train_iter 4000 --resume ${resume}" 
-  
+    --output_dir ${output_dir} --l2_curr 0.1 --train_iter 4000 --resume ${resume}"
+
+  if [[ -n "$load_policy" ]]; then
+    cmd+=" --load_policy ${load_policy}"
+  fi
+
+  eval $cmd
+
+# social homeostasis phase - trained from scratch, not built on the other phases
+elif [[ "${training_phase}" == "social" ]]; then
+  cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train.py --gpu_id ${GPUS} --condition SocialHomeostasis_fullobs \
+    --output_dir ${output_dir} --l2_curr 0.1 --train_iter 4000 --resume ${resume}"
+
   if [[ -n "$load_policy" ]]; then
     cmd+=" --load_policy ${load_policy}"
   fi

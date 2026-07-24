@@ -9,6 +9,8 @@ if [[ "${phase}" == "coop" ]]; then
   condition=MultiAgentSync_fullobs
 elif [[ "${phase}" == "non_coop" ]]; then
   condition=MultiAgentSing_fullobs
+elif [[ "${phase}" == "social" ]]; then
+  condition=SocialHomeostasis_fullobs
 fi
 
 ## generate video for the best iteration 

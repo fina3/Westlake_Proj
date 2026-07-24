@@ -10,6 +10,7 @@ from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     MultiAgentSing_fullobs,
     MultiAgentSync_noobs,
     MultiAgentSing_noobs,
+    SocialHomeostasis_fullobs,
 )
 from scipy.io import savemat, loadmat 
 import copy
@@ -47,6 +48,7 @@ def get_args():
             "MultiAgentSing_fullobs",
             "MultiAgentSync_noobs",
             "MultiAgentSing_noobs",
+            "SocialHomeostasis_fullobs",
         ],
         default="MultiAgentSync_fullobs",
         help="condition choices: non-coop/coop, fullobs/noobs",
@@ -201,6 +203,7 @@ if __name__ == "__main__":
         "MultiAgentSing_fullobs": MultiAgentSing_fullobs,
         "MultiAgentSync_noobs": MultiAgentSync_noobs,
         "MultiAgentSing_noobs": MultiAgentSing_noobs,
+        "SocialHomeostasis_fullobs": SocialHomeostasis_fullobs,
     }
 
     env_class = ENV_CLASSES.get(args.condition)

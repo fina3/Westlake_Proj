@@ -9,6 +9,7 @@ from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     MultiAgentSing_fullobs,
     MultiAgentSync_noobs,
     MultiAgentSing_noobs,
+    SocialHomeostasis_fullobs,
 )
 import numpy as np
 from scipy.io import savemat
@@ -46,6 +47,7 @@ def get_args():
             "MultiAgentSing_fullobs",
             "MultiAgentSync_noobs",
             "MultiAgentSing_noobs",
+            "SocialHomeostasis_fullobs",
         ],
         default="MultiAgentSync_fullobs",
         help="condition choices: non-coop/coop, fullobs/noobs",
@@ -151,6 +153,66 @@ def save_activations(agent, env, ts, n_episode, save_path):
     print(f"Activations saved to {save_path}")
 
 
+def save_social_activations(agent, env, ts, n_episode, save_path):
+    """Save RNN activations and social state for the homeostasis task.
+
+    Only policy1 is recorded: agent2 is a stationary target that receives a
+    constant observation and is never trained, so its activations carry no
+    information. Each step is saved alongside the internal state that produced
+    it, so activations can be regressed against social need, contact and
+    distance, and grouped by isolation condition.
+    """
+    model_1 = agent.get_policy("policy1").model
+    data = defaultdict(list)
+
+    for _ in range(n_episode):
+        model_1.activations = {}  # Clear activations
+        model_1.register_activation_hooks()
+
+        env.timestep_limit = ts
+        obs = env.reset()
+        state1, state2 = [np.zeros(256, np.float32)], [np.zeros(256, np.float32)]
+
+        while True:
+            data["agent1_loc"].append([obs["agent1"]["self1"], obs["agent1"]["self0"]])
+            data["partner_loc"].append(
+                [obs["agent1"]["otheragent1"], obs["agent1"]["otheragent0"]]
+            )
+            data["distance"].append(float(obs["agent1"]["distance"][0]))
+            data["in_contact"].append(int(obs["agent1"]["in_contact"]))
+            data["social_need"].append(float(obs["agent1"]["social_need"][0]))
+            data["solitude_need"].append(float(obs["agent1"]["solitude_need"][0]))
+            data["contact_duration"].append(
+                float(obs["agent1"]["contact_duration"][0])
+            )
+            data["gap_duration"].append(float(obs["agent1"]["gap_duration"][0]))
+            # Grouping variable, constant within an episode.
+            data["isolation_duration"].append(env.isolation_duration)
+
+            a1, state1 = agent.compute_single_action(
+                obs["agent1"], state1, policy_id="policy1"
+            )[:2]
+            a2, state2 = agent.compute_single_action(
+                obs["agent2"], state2, policy_id="policy2"
+            )[:2]
+            obs, rewards, dones, events = env.step({"agent1": a1, "agent2": a2})
+
+            data["act1"].append(a1)
+            data["rew1"].append(rewards["agent1"])
+
+            if dones["agent1"]:
+                break
+
+        for t in range(ts):
+            data["activations1"].append(model_1.activations["rnn"][t][0][0].tolist())
+            data["value1"].append(model_1.activations["value_branch"][t][0][0].tolist())
+
+        model_1.deregister_activation_hooks()
+
+    savemat(save_path, data)  # Save data in MATLAB format
+    print(f"Activations saved to {save_path}")
+
+
 def find_best_iteration(ck_path):
     ck_path = os.path.abspath(ck_path)
     # print(f"Received path: {ck_path}")
@@ -186,6 +248,7 @@ if __name__ == "__main__":
         "MultiAgentSing_fullobs": MultiAgentSing_fullobs,
         "MultiAgentSync_noobs": MultiAgentSync_noobs,
         "MultiAgentSing_noobs": MultiAgentSing_noobs,
+        "SocialHomeostasis_fullobs": SocialHomeostasis_fullobs,
     }
 
     env_class = ENV_CLASSES.get(args.condition)
@@ -199,4 +262,7 @@ if __name__ == "__main__":
         args.results_dir,
         f"{os.path.basename(os.path.normpath(args.checkpoint_dir))}.mat",
     )
-    save_activations(agent, env, ts=500, n_episode=10, save_path=save_path)
+    if args.condition == "SocialHomeostasis_fullobs":
+        save_social_activations(agent, env, ts=500, n_episode=10, save_path=save_path)
+    else:
+        save_activations(agent, env, ts=500, n_episode=10, save_path=save_path)

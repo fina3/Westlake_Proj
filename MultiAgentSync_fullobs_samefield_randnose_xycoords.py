@@ -3,7 +3,26 @@ import random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from ray.rllib.env.multi_agent_env import MultiAgentEnv
-from gym.spaces import Discrete, Dict
+from gym.spaces import Box, Discrete, Dict
+
+
+# Font locations to try, in order. The first is the original Linux training
+# machine; the rest let video generation work on macOS. Falls back to PIL's
+# built-in bitmap font so render_image() never crashes on a missing font.
+FONT_PATHS = (
+    "/home/kumquat/Downloads/aileron_0102/Aileron-Bold.otf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/System/Library/Fonts/Helvetica.ttc",
+)
+
+
+def load_font(size=20):
+    for fontpath in FONT_PATHS:
+        try:
+            return ImageFont.truetype(fontpath, size)
+        except (OSError, IOError):
+            continue
+    return ImageFont.load_default()
 
 
 ### coop task ###
@@ -499,9 +518,8 @@ class MultiAgentSync_fullobs(MultiAgentEnv):
         draw.rectangle(agent2_area, outline="black", width=2)
 
         # Add text information
-        fontpath = "/home/kumquat/Downloads/aileron_0102/Aileron-Bold.otf"
         new_font_size = 20  # Adjust the size as needed
-        font = ImageFont.truetype(fontpath, new_font_size)
+        font = load_font(new_font_size)
 
         text_y_position = image_size[1] + 25
 
@@ -1011,9 +1029,8 @@ class MultiAgentSing_fullobs(MultiAgentEnv):
         draw.rectangle(agent2_area, outline="black", width=2)
 
         # Add text information
-        fontpath = "/home/kumquat/Downloads/aileron_0102/Aileron-Bold.otf"
         new_font_size = 20  # Adjust the size as needed
-        font = ImageFont.truetype(fontpath, new_font_size)
+        font = load_font(new_font_size)
 
         text_y_position = image_size[1] + 25
 
@@ -1566,9 +1583,8 @@ class MultiAgentSync_oneside(MultiAgentEnv):
         draw.rectangle(agent2_area, outline="black", width=2)
 
         # Add text information
-        fontpath = "/home/kumquat/Downloads/aileron_0102/Aileron-Bold.otf"
         new_font_size = 20  # Adjust the size as needed
-        font = ImageFont.truetype(fontpath, new_font_size)
+        font = load_font(new_font_size)
 
         text_y_position = image_size[1] + 25
 
@@ -2134,9 +2150,8 @@ class MultiAgentSync_noobs(MultiAgentEnv):
         draw.rectangle(agent2_area, outline="black", width=2)
 
         # Add text information
-        fontpath = "/home/kumquat/Downloads/aileron_0102/Aileron-Bold.otf"
         new_font_size = 20  # Adjust the size as needed
-        font = ImageFont.truetype(fontpath, new_font_size)
+        font = load_font(new_font_size)
 
         text_y_position = image_size[1] + 25
 
@@ -2667,9 +2682,8 @@ class MultiAgentSing_noobs(MultiAgentEnv):
         draw.rectangle(agent2_area, outline="black", width=2)
 
         # Add text information
-        fontpath = "/home/kumquat/Downloads/aileron_0102/Aileron-Bold.otf"
         new_font_size = 20  # Adjust the size as needed
-        font = ImageFont.truetype(fontpath, new_font_size)
+        font = load_font(new_font_size)
 
         text_y_position = image_size[1] + 25
 
@@ -2747,4 +2761,640 @@ class MultiAgentSing_noobs(MultiAgentEnv):
             if "poke" in events
             else "!Agent Drink!" if "drink" in events else ""
         )
+        draw.text(position, text, font=font, fill=color)
+
+
+### social homeostasis task ###
+
+# Isolation conditions, in "days" of prior isolation. One is sampled per
+# episode so that every training batch contains a mix of conditions.
+ISOLATION_CONDITIONS = (0, 1, 3, 5)
+
+# Longer isolation -> higher social need at the start of the reunion episode.
+# Deliberately a lookup table for the first implementation: easy to debug, and
+# easy to swap for the saturating function below.
+ISOLATION_TO_INITIAL_NEED = {0: 0.10, 1: 0.40, 3: 0.70, 5: 0.90}
+
+
+def social_need_from_isolation(
+    isolation_duration, baseline=0.10, maximum_increase=0.85, tau=2.0
+):
+    """Saturating alternative to the ISOLATION_TO_INITIAL_NEED lookup table.
+
+    Not used by default. Kept here so the table can be replaced by a continuous
+    mapping that plateaus instead of growing forever - point get_initial_need()
+    at this function and nothing else needs to change.
+    """
+    increase = maximum_increase * (1.0 - np.exp(-isolation_duration / tau))
+    return float(baseline + increase)
+
+
+class SocialHomeostasis_fullobs(MultiAgentEnv):
+    """One moving agent (agent1) and one stationary social partner (agent2).
+
+    agent2 never moves: its action is ignored entirely by step(), so no policy,
+    boundary check or randomization can displace it. It stays in the obs/reward/
+    done dicts only so the existing evaluation scripts, which query
+    policy2 with obs["agent2"], keep working.
+
+    The moving agent carries two homeostatic variables owned by the environment
+    (not by the network):
+      social need   - rises in isolation, falls during contact
+      solitude need - rises during contact, falls in isolation
+    Reward is the reduction in squared error against their set points, so
+    contact only pays while the agent is actually socially deprived. The target
+    behavior is: longer prior isolation -> higher initial social need -> faster
+    approach -> more contact -> need falls -> eventually leave once satiated.
+
+    Contact is exact cell co-occupancy, matching how the cooperative task
+    defines being at the nose poke or the water port.
+    """
+
+    def __init__(self, config=None):
+        """Config takes in width, height, ts, and the homeostasis parameters."""
+        config = config or {}
+        # Dimensions of the grid.
+        self.randomize = config.get("randomize", True)
+        self.width = config.get("width", 8)
+        self.height = config.get("height", 8)
+        # The stationary partner sits at the middle of the arena by default.
+        self.partner_pos = list(
+            config.get("Partner", [self.height // 2, self.width // 2])
+        )
+        self.agent1_pos = list(config.get("Agent1", [0, 0]))
+        self.agent2_pos = list(self.partner_pos)
+        # End an episode after this many timesteps.
+        self.timestep_limit = config.get("ts", 200)
+
+        # --- homeostasis parameters (all overridable from env_config) ---
+        self.social_need_min = config.get("social_need_min", 0.0)
+        self.social_need_max = config.get("social_need_max", 1.0)
+        self.social_set_point = config.get("social_set_point", 0.2)
+        self.social_build_rate = config.get("social_build_rate", 0.001)
+        self.social_satiation_rate = config.get("social_satiation_rate", 0.005)
+
+        self.solitude_need_min = config.get("solitude_need_min", 0.0)
+        self.solitude_need_max = config.get("solitude_need_max", 1.0)
+        self.solitude_set_point = config.get("solitude_set_point", 0.1)
+        self.solitude_build_rate = config.get("solitude_build_rate", 0.002)
+        self.solitude_recovery_rate = config.get("solitude_recovery_rate", 0.002)
+
+        self.social_error_weight = config.get("social_error_weight", 1.0)
+        self.solitude_error_weight = config.get("solitude_error_weight", 1.0)
+        # The raw error reduction per step is ~1e-3, which is invisible next to
+        # a movement cost. Scale it up so both terms are on the same order.
+        self.homeostatic_reward_scale = config.get("homeostatic_reward_scale", 20.0)
+        # Grid equivalent of a continuous movement cost: charged for any action
+        # other than "stay", so hovering is cheaper than pacing.
+        self.movement_cost = config.get("movement_cost", 0.01)
+
+        self.observation_space = Dict(
+            {
+                # Absolute positions, as Discrete like the cooperative task.
+                "self0": Discrete(self.height),
+                "self1": Discrete(self.width),
+                "otheragent0": Discrete(self.height),
+                "otheragent1": Discrete(self.width),
+                # Relative position is signed, so it has to be Box - this is
+                # what the cooperative task's "- 4" offset was working around.
+                "rel0": Box(low=-1.0, high=1.0, shape=(1,), dtype=np.float32),
+                "rel1": Box(low=-1.0, high=1.0, shape=(1,), dtype=np.float32),
+                "distance": Box(low=0.0, high=1.0, shape=(1,), dtype=np.float32),
+                "in_contact": Discrete(2),
+                # Internal state: the agent cannot regulate what it cannot see.
+                "social_need": Box(low=0.0, high=1.0, shape=(1,), dtype=np.float32),
+                "social_set_point": Box(
+                    low=0.0, high=1.0, shape=(1,), dtype=np.float32
+                ),
+                "solitude_need": Box(low=0.0, high=1.0, shape=(1,), dtype=np.float32),
+                "solitude_set_point": Box(
+                    low=0.0, high=1.0, shape=(1,), dtype=np.float32
+                ),
+                "contact_duration": Box(
+                    low=0.0, high=1.0, shape=(1,), dtype=np.float32
+                ),
+                "gap_duration": Box(low=0.0, high=1.0, shape=(1,), dtype=np.float32),
+            }
+        )
+        # 0=up, 1=right, 2=down, 3=left, 4 = nothing
+        self.action_space = Discrete(5)
+
+        # Reset env.
+        self.reset()
+
+    # ------------------------------------------------------------------ #
+    # reset                                                              #
+    # ------------------------------------------------------------------ #
+
+    def reset(self):
+        """Returns initial observation of next(!) episode."""
+        # The partner is placed once and never touched again.
+        self.reset_partner_position()
+
+        if self.randomize:
+            # Start anywhere except on top of the partner, so that
+            # latency-to-first-contact is never trivially zero.
+            self.agent1_pos = self._random_cell()
+            while self.agent1_pos == self.agent2_pos:
+                self.agent1_pos = self._random_cell()
+
+        self.reset_homeostatic_state()
+
+        # Accumulated reward in this episode.
+        self.agent1_R = 0.0
+        # The partner never earns anything - it takes no actions.
+        self.agent2_R = 0.0
+
+        # Counters for events that only exist in the cooperative task. They are
+        # always zero here and carry no meaning; they exist so the shared
+        # evaluation scripts (eval_ablation.py, evaluate_save_activation.py)
+        # run against this environment instead of raising AttributeError.
+        self.sync_poke = 0
+        self.miss = 0
+        self.ncorrect = 0
+        self.nmiss1 = 0
+        self.nmiss2 = 0
+
+        # Episode metrics.
+        self.total_contact_steps = 0
+        self.contact_bout_lengths = []
+        self.gap_lengths = []
+        self.first_contact_step = None
+        self.distance_history = []
+        self.social_need_history = []
+        self.solitude_need_history = []
+        self.contact_history = []
+
+        # How many timesteps have we done in this episode.
+        self.timesteps = 0
+        self.events = {"agent1": set(), "agent2": set()}
+
+        # generate roll out videos
+        self.agent1_icon = "assets/agent1.png"
+        self.agent2_icon = "assets/agent2.png"
+        self.image_list = []
+        self.grid_size = (self.width, self.height)
+        # Return the initial observation in the new episode.
+        return self._get_obs()
+
+    def _random_cell(self):
+        return [
+            random.randint(0, self.height - 1),
+            random.randint(0, self.width - 1),
+        ]
+
+    def reset_partner_position(self):
+        self.agent2_pos = list(self.partner_pos)
+
+    def get_initial_need(self, isolation_duration):
+        """Single point of truth for isolation -> initial social need."""
+        return ISOLATION_TO_INITIAL_NEED[isolation_duration]
+
+    def reset_homeostatic_state(self):
+        self.isolation_duration = random.choice(ISOLATION_CONDITIONS)
+        self.initial_social_need = self.get_initial_need(self.isolation_duration)
+
+        self.social_need = float(self.initial_social_need)
+        self.solitude_need = 0.0
+        self.contact_duration = 0
+        self.gap_duration = 0
+        self.is_in_contact = False
+
+    # ------------------------------------------------------------------ #
+    # step                                                               #
+    # ------------------------------------------------------------------ #
+
+    def step(self, action: dict):
+        """
+        Returns (next observation, rewards, dones, infos) after having taken the given actions.
+
+        Only action["agent1"] is used. action["agent2"] is accepted and ignored:
+        the partner is stationary by construction, not by policy.
+        """
+        # increase our time steps counter by 1.
+        self.timesteps += 1
+        # An episode is "done" when we reach the time step limit.
+        is_done = self.timesteps >= self.timestep_limit
+
+        old_error = self.calculate_homeostatic_error()
+
+        a1 = action["agent1"]
+        events1 = self._move(self.agent1_pos, a1)
+        # The partner does not move. Re-assert its position so that no future
+        # change elsewhere can let it drift.
+        self.reset_partner_position()
+
+        self.update_homeostatic_state()
+        new_error = self.calculate_homeostatic_error()
+
+        r1 = self.calculate_reward(old_error, new_error, a1)
+        self.agent1_R += r1
+
+        self.record_step_metrics()
+        if is_done:
+            self.finalize_episode_metrics()
+
+        obs = self._get_obs()
+
+        rewards = {
+            "agent1": r1,
+            "agent2": 0.0,
+        }
+        dones = {
+            "agent1": is_done,
+            "agent2": is_done,
+            # special `__all__` key indicates that the episode is done for all agents.
+            "__all__": is_done,
+        }
+        self.events = {
+            "agent1": events1,
+            "agent2": set(),
+        }
+        info = self.build_info()
+
+        return obs, rewards, dones, info
+
+    def _move(self, coords, action):
+        """
+        Moves the agent from `coords` (row/col) using the given action
+        (0=up, 1=right, 2=down, 3=left, 4=nothing) and returns a resulting
+        events set: "contact" when standing on the partner's cell,
+        "no_action" when choosing to stay put.
+
+        Unlike the cooperative task there is no midline: the moving agent has
+        access to the whole arena, otherwise it could never reach the partner.
+        """
+        # Change the row: 0=up (-1), 2=down (+1)
+        coords[0] += -1 if action == 0 else 1 if action == 2 else 0
+        # Change the column: 1=right (+1), 3=left (-1)
+        coords[1] += 1 if action == 1 else -1 if action == 3 else 0
+
+        # check walls.
+        if coords[0] < 0:
+            coords[0] = 0
+        elif coords[0] >= self.height:
+            coords[0] = self.height - 1
+        if coords[1] < 0:
+            coords[1] = 0
+        elif coords[1] >= self.width:
+            coords[1] = self.width - 1
+
+        # contact with the social partner
+        if coords == self.agent2_pos:
+            return {"contact"}
+
+        # no action
+        if action == 4:
+            return {"no_action"}
+
+        return set()
+
+    # ------------------------------------------------------------------ #
+    # homeostasis                                                        #
+    # ------------------------------------------------------------------ #
+
+    def get_distance_to_partner(self):
+        """Manhattan distance: with 4-directional movement this is exactly the
+        number of steps needed to reach the partner."""
+        return float(
+            abs(self.agent1_pos[0] - self.agent2_pos[0])
+            + abs(self.agent1_pos[1] - self.agent2_pos[1])
+        )
+
+    def detect_contact(self):
+        """Contact is exact cell co-occupancy - the same test the cooperative
+        task uses for the nose poke and the water port."""
+        return self.agent1_pos == self.agent2_pos
+
+    def update_homeostatic_state(self):
+        was_in_contact = self.is_in_contact
+        self.is_in_contact = self.detect_contact()
+
+        if self.is_in_contact:
+            self.social_need -= self.social_satiation_rate
+            self.solitude_need += self.solitude_build_rate
+
+            if not was_in_contact and self.gap_duration > 0:
+                self.gap_lengths.append(self.gap_duration)
+            if self.first_contact_step is None:
+                self.first_contact_step = self.timesteps
+
+            self.contact_duration += 1
+            self.gap_duration = 0
+            self.total_contact_steps += 1
+
+        else:
+            self.social_need += self.social_build_rate
+            self.solitude_need -= self.solitude_recovery_rate
+
+            if was_in_contact and self.contact_duration > 0:
+                self.contact_bout_lengths.append(self.contact_duration)
+
+            self.gap_duration += 1
+            self.contact_duration = 0
+
+        self.social_need = float(
+            np.clip(self.social_need, self.social_need_min, self.social_need_max)
+        )
+        self.solitude_need = float(
+            np.clip(self.solitude_need, self.solitude_need_min, self.solitude_need_max)
+        )
+
+    def calculate_homeostatic_error(self):
+        social_error = (self.social_need - self.social_set_point) ** 2
+        solitude_error = (self.solitude_need - self.solitude_set_point) ** 2
+
+        return float(
+            self.social_error_weight * social_error
+            + self.solitude_error_weight * solitude_error
+        )
+
+    def calculate_reward(self, old_error, new_error, action):
+        """Reward the reduction of homeostatic error, minus a movement cost.
+
+        There is deliberately no unconditional contact bonus: once the social
+        need sits at its set point, staying in contact earns nothing and the
+        rising solitude need makes it actively costly, which is what should
+        drive the agent to leave.
+        """
+        regulation_reward = self.homeostatic_reward_scale * (old_error - new_error)
+        movement_cost = 0.0 if action == 4 else self.movement_cost
+
+        return float(regulation_reward - movement_cost)
+
+    # ------------------------------------------------------------------ #
+    # observation                                                        #
+    # ------------------------------------------------------------------ #
+
+    def normalize_duration(self, duration):
+        return np.array(
+            [min(duration / self.timestep_limit, 1.0)], dtype=np.float32
+        )
+
+    def build_moving_agent_observation(self):
+        rel0 = (self.agent2_pos[0] - self.agent1_pos[0]) / self.height
+        rel1 = (self.agent2_pos[1] - self.agent1_pos[1]) / self.width
+        distance = self.get_distance_to_partner() / (self.height + self.width)
+
+        return {
+            "self0": int(self.agent1_pos[0]),
+            "self1": int(self.agent1_pos[1]),
+            "otheragent0": int(self.agent2_pos[0]),
+            "otheragent1": int(self.agent2_pos[1]),
+            "rel0": np.array([rel0], dtype=np.float32),
+            "rel1": np.array([rel1], dtype=np.float32),
+            "distance": np.array([distance], dtype=np.float32),
+            "in_contact": int(self.is_in_contact),
+            "social_need": np.array([self.social_need], dtype=np.float32),
+            "social_set_point": np.array([self.social_set_point], dtype=np.float32),
+            "solitude_need": np.array([self.solitude_need], dtype=np.float32),
+            "solitude_set_point": np.array(
+                [self.solitude_set_point], dtype=np.float32
+            ),
+            "contact_duration": self.normalize_duration(self.contact_duration),
+            "gap_duration": self.normalize_duration(self.gap_duration),
+        }
+
+    def _partner_observation(self):
+        """A constant zero observation for the stationary partner.
+
+        The partner is never trained and its action is discarded, but it has to
+        stay in the observation dict for the evaluation scripts.
+        """
+        return {
+            "self0": 0,
+            "self1": 0,
+            "otheragent0": 0,
+            "otheragent1": 0,
+            "rel0": np.zeros(1, dtype=np.float32),
+            "rel1": np.zeros(1, dtype=np.float32),
+            "distance": np.zeros(1, dtype=np.float32),
+            "in_contact": 0,
+            "social_need": np.zeros(1, dtype=np.float32),
+            "social_set_point": np.zeros(1, dtype=np.float32),
+            "solitude_need": np.zeros(1, dtype=np.float32),
+            "solitude_set_point": np.zeros(1, dtype=np.float32),
+            "contact_duration": np.zeros(1, dtype=np.float32),
+            "gap_duration": np.zeros(1, dtype=np.float32),
+        }
+
+    def _get_obs(self):
+        return {
+            "agent1": self.build_moving_agent_observation(),
+            "agent2": self._partner_observation(),
+        }
+
+    # ------------------------------------------------------------------ #
+    # metrics                                                            #
+    # ------------------------------------------------------------------ #
+
+    def record_step_metrics(self):
+        self.distance_history.append(self.get_distance_to_partner())
+        self.social_need_history.append(self.social_need)
+        self.solitude_need_history.append(self.solitude_need)
+        self.contact_history.append(int(self.is_in_contact))
+
+    def finalize_episode_metrics(self):
+        """Close an open contact bout so a bout that runs to the end of the
+        episode is still counted."""
+        if self.is_in_contact and self.contact_duration > 0:
+            self.contact_bout_lengths.append(self.contact_duration)
+            self.contact_duration = 0
+
+    def latency_to_first_contact(self):
+        """Steps until the partner was first reached. Defaults to the episode
+        length when contact never happened - 0 would read as instant contact."""
+        if self.first_contact_step is None:
+            return self.timestep_limit
+        return self.first_contact_step
+
+    def build_info(self):
+        """Per-step info. Scalars only - the step-by-step histories stay on the
+        env (env.social_need_history etc.) for the evaluation scripts to read,
+        the same way they already read env.agent1_pos."""
+        metrics = {
+            "isolation_duration": self.isolation_duration,
+            "initial_social_need": self.initial_social_need,
+            "total_contact_duration": self.total_contact_steps,
+            "contact_bout_count": len(self.contact_bout_lengths),
+            "mean_contact_bout_duration": (
+                float(np.mean(self.contact_bout_lengths))
+                if self.contact_bout_lengths
+                else 0.0
+            ),
+            "latency_to_first_contact": self.latency_to_first_contact(),
+            "mean_partner_distance": (
+                float(np.mean(self.distance_history)) if self.distance_history else 0.0
+            ),
+            "final_social_need": self.social_need,
+            "final_solitude_need": self.solitude_need,
+        }
+        return {"agent1": metrics, "agent2": {}}
+
+    # ------------------------------------------------------------------ #
+    # rendering                                                          #
+    # ------------------------------------------------------------------ #
+
+    def render(self, mode=None):
+        print("_" * (self.width + 2))
+        for r in range(self.height):
+            print("|", end="")
+            for c in range(self.width):
+                if self.agent1_pos == [r, c] and self.agent2_pos == [r, c]:
+                    print("X", end="")
+                elif self.agent1_pos == [r, c]:
+                    print("1", end="")
+                elif self.agent2_pos == [r, c]:
+                    print("2", end="")
+                else:
+                    print(" ", end="")
+            print("|")
+        print("‾" * (self.width + 2))
+        print(f"{'!Contact!' if self.is_in_contact else ''}")
+        print(f"isolation={self.isolation_duration}d")
+        print("social  ={: .3f} (set {: .2f})".format(self.social_need, self.social_set_point))
+        print("solitude={: .3f} (set {: .2f})".format(self.solitude_need, self.solitude_set_point))
+        print("R1={: .1f}".format(self.agent1_R))
+        print()
+
+    def render_image(self):
+        # Set up the image size and grid parameters
+        image_size = (414, 414)
+        increment = 25
+        grid_size = (self.width, self.height)
+        # Extra room at the bottom for the two need bars.
+        text_area = 110
+
+        # Create a blank white image
+        image = Image.new(
+            "RGB", (image_size[0] + 50, image_size[1] + text_area), "white"
+        )
+        draw = ImageDraw.Draw(image)
+
+        # Calculate cell size
+        cell_size = (image_size[0] // grid_size[0], image_size[1] // grid_size[1])
+
+        # Draw grid
+        for i in range(grid_size[0] + 1):
+            draw.line(
+                [
+                    (i * cell_size[0] + increment, 0),
+                    (i * cell_size[0] + increment, image_size[1]),
+                ],
+                fill="black",
+            )
+
+        for j in range(grid_size[1] + 1):
+            draw.line(
+                [
+                    (0 + increment, j * cell_size[1]),
+                    (image_size[0] + increment, j * cell_size[1]),
+                ],
+                fill="black",
+            )
+
+        # Single shared arena - no midline, unlike the cooperative task.
+        draw.rectangle(
+            (increment, 0, image_size[0] + increment, image_size[1]),
+            outline="black",
+            width=2,
+        )
+
+        # Highlight the partner's cell when the agent is in contact with it.
+        if self.is_in_contact:
+            self.highlight_cell(draw, self.agent2_pos, cell_size, increment, "red")
+
+        font = load_font(20)
+
+        # Draw the stationary partner first, then the moving agent on top.
+        self.draw_symbol(image, self.agent2_icon, self.agent2_pos, cell_size, increment)
+        self.draw_symbol(image, self.agent1_icon, self.agent1_pos, cell_size, increment)
+
+        text_y_position = image_size[1] + 8
+        draw.text(
+            (increment, text_y_position),
+            f"isolation {self.isolation_duration}d   t={self.timesteps}",
+            font=font,
+            fill="black",
+        )
+        self.draw_event_text(
+            draw, self.events["agent1"], (250, text_y_position), font, "red"
+        )
+
+        self.draw_need_bar(
+            draw,
+            "social",
+            self.social_need,
+            self.social_set_point,
+            (increment, text_y_position + 30),
+            font,
+            "crimson",
+        )
+        self.draw_need_bar(
+            draw,
+            "solitude",
+            self.solitude_need,
+            self.solitude_set_point,
+            (increment, text_y_position + 60),
+            font,
+            "steelblue",
+        )
+
+        # Display the updated image
+        self.image_list.append(image)
+
+    def highlight_cell(self, draw, position, cell_size, increment, color):
+        top_left = (position[1] * cell_size[0] + increment, position[0] * cell_size[1])
+        bottom_right = (top_left[0] + cell_size[0], top_left[1] + cell_size[1])
+        draw.rectangle([top_left, bottom_right], outline=color, width=4)
+
+    def draw_need_bar(self, draw, label, value, set_point, position, font, color):
+        """Horizontal bar for one homeostatic variable, with a tick marking the
+        set point so it is obvious when the need is satisfied."""
+        bar_x = position[0] + 90
+        bar_width = 220
+        bar_height = 16
+
+        draw.text(position, label, font=font, fill="black")
+        draw.rectangle(
+            [bar_x, position[1], bar_x + bar_width, position[1] + bar_height],
+            outline="black",
+            width=1,
+        )
+        filled = int(bar_width * float(np.clip(value, 0.0, 1.0)))
+        if filled > 0:
+            draw.rectangle(
+                [bar_x, position[1], bar_x + filled, position[1] + bar_height],
+                fill=color,
+            )
+        tick_x = bar_x + int(bar_width * float(np.clip(set_point, 0.0, 1.0)))
+        draw.line(
+            [(tick_x, position[1] - 3), (tick_x, position[1] + bar_height + 3)],
+            fill="black",
+            width=2,
+        )
+        draw.text(
+            (bar_x + bar_width + 10, position[1]),
+            "{:.2f}".format(value),
+            font=font,
+            fill="black",
+        )
+
+    def draw_symbol(self, image, symbol, position, cell_size, increment):
+        # Calculate the center of the cell
+        center_x = (position[1] + 0.5) * cell_size[0] + increment
+        center_y = (position[0] + 0.5) * cell_size[1]
+
+        icon = Image.open(symbol).convert("RGBA")
+        icon_size = (
+            int(cell_size[0] * 0.8),
+            int(cell_size[1] * 0.8),
+        )
+        icon.thumbnail(icon_size, Image.LANCZOS)
+        top_left_x = int(center_x - icon.width / 2)
+        top_left_y = int(center_y - icon.height / 2)
+        image.paste(icon, (top_left_x, top_left_y), icon)
+
+    def draw_event_text(self, draw, events, position, font, color):
+        text = "!Contact!" if "contact" in events else ""
         draw.text(position, text, font=font, fill=color)

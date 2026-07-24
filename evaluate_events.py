@@ -9,6 +9,7 @@ from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     MultiAgentSing_fullobs,
     MultiAgentSync_noobs,
     MultiAgentSing_noobs,
+    SocialHomeostasis_fullobs,
 )
 import random
 from scipy.io import savemat
@@ -46,6 +47,7 @@ def get_args():
             "MultiAgentSing_fullobs",
             "MultiAgentSync_noobs",
             "MultiAgentSing_noobs",
+            "SocialHomeostasis_fullobs",
         ],
         default="MultiAgentSync_fullobs",
         help="condition choices: non-coop/coop, fullobs/noobs",
@@ -287,6 +289,113 @@ def roll_out_events(checkpoint_dir, env, step, config, save_path):
     )
 
 
+def run_social_simulation(env, model):
+    """Roll out one episode of the social homeostasis task.
+
+    agent2 is stationary and its action is discarded by the env, but it is
+    still queried so the rollout path matches the cooperative task's.
+    """
+    obs = env.reset()
+    state1 = [np.zeros(256, np.float32) for _ in range(2)]
+    state2 = [np.zeros(256, np.float32) for _ in range(2)]
+
+    actions1 = list()
+    pos1x = list()
+    pos1y = list()
+    contact_times = list()
+    tot_reward = 0.0
+    t = -1
+
+    while True:
+        t += 1
+        a1, state1, _ = model.compute_single_action(
+            observation=obs["agent1"], state=state1, policy_id="policy1"
+        )
+        a2, state2, _ = model.compute_single_action(
+            observation=obs["agent2"], state=state2, policy_id="policy2"
+        )
+        obs, rewards, dones, _ = env.step({"agent1": a1, "agent2": a2})
+        actions1.append(a1)
+        pos1y.append(env.agent1_pos[0])
+        pos1x.append(env.agent1_pos[1])
+        tot_reward += rewards["agent1"]
+        if env.is_in_contact:
+            contact_times.append(t)
+        if dones["agent1"]:
+            break
+
+    return {
+        # Grouping variable: sampled fresh each episode.
+        "isolation_duration": env.isolation_duration,
+        "initial_social_need": env.initial_social_need,
+        # Behavioral read-outs of the social rebound.
+        "total_contact_duration": env.total_contact_steps,
+        "contact_bout_count": len(env.contact_bout_lengths),
+        "mean_contact_bout_duration": (
+            float(np.mean(env.contact_bout_lengths)) if env.contact_bout_lengths else 0.0
+        ),
+        "latency_to_first_contact": env.latency_to_first_contact(),
+        "mean_partner_distance": float(np.mean(env.distance_history)),
+        "reward": tot_reward,
+        # Step-by-step trajectories.
+        "contact_times": contact_times,
+        "social_need": list(env.social_need_history),
+        "solitude_need": list(env.solitude_need_history),
+        "distance": list(env.distance_history),
+        "contact": list(env.contact_history),
+        "actions": actions1,
+        "posx": pos1x,
+        "posy": pos1y,
+    }
+
+
+def roll_out_social_events(checkpoint_dir, env, step, config, save_path, n_episodes=50):
+    """Roll out the social task across checkpoints and save per-episode metrics.
+
+    Everything is saved per episode, with isolation_duration alongside, so the
+    isolation -> rebound effect can be tested by grouping offline. Do not use
+    the RLlib custom_metrics means for this: they average across conditions.
+    """
+    analysis = tune.ExperimentAnalysis(os.path.abspath(checkpoint_dir))
+    checkpoints = analysis.get_trial_checkpoints_paths(
+        trial=analysis.get_best_trial("episode_reward_mean", mode="max"),
+        metric="episode_reward_mean",
+    )
+    iterations = analysis.get_trial_checkpoints_paths(
+        trial=analysis.get_best_trial("episode_reward_mean", mode="max"),
+        metric="training_iteration",
+    )
+
+    checkpoint_idx = list(range(0, len(checkpoints), step))
+    x = np.array([i[1] for i in iterations])[checkpoint_idx]
+
+    scalar_keys = [
+        "isolation_duration",
+        "initial_social_need",
+        "total_contact_duration",
+        "contact_bout_count",
+        "mean_contact_bout_duration",
+        "latency_to_first_contact",
+        "mean_partner_distance",
+        "reward",
+    ]
+    trajectory_keys = ["social_need", "solitude_need", "distance", "contact"]
+
+    results = {k: [[] for _ in checkpoint_idx] for k in scalar_keys + trajectory_keys}
+
+    for i in range(len(checkpoint_idx)):
+        agent = PPOTrainer(config=config)
+        agent.restore(checkpoints[checkpoint_idx[i]][0])
+        for _ in range(n_episodes):
+            episode = run_social_simulation(env, agent)
+            for key in scalar_keys + trajectory_keys:
+                results[key][i].append(episode[key])
+
+    results["x"] = x
+    results["checkpoint_idx"] = checkpoint_idx
+    savemat(save_path, results)
+
+
 if __name__ == "__main__":
 
     args = get_args()
@@ -303,6 +412,7 @@ if __name__ == "__main__":
         "MultiAgentSing_fullobs": MultiAgentSing_fullobs,
         "MultiAgentSync_noobs": MultiAgentSync_noobs,
         "MultiAgentSing_noobs": MultiAgentSing_noobs,
+        "SocialHomeostasis_fullobs": SocialHomeostasis_fullobs,
     }
 
     env_class = ENV_CLASSES.get(args.condition)
@@ -311,4 +421,9 @@ if __name__ == "__main__":
     # define idx of checkpoints for roll out
 
     save_path = f"{args.results_dir}/{os.path.basename(os.path.normpath(args.checkpoint_dir))}.mat"
-    roll_out_events(args.checkpoint_dir, env, args.eval_step, config, save_path)
+    if args.condition == "SocialHomeostasis_fullobs":
+        roll_out_social_events(
+            args.checkpoint_dir, env, args.eval_step, config, save_path
+        )
+    else:
+        roll_out_events(args.checkpoint_dir, env, args.eval_step, config, save_path)

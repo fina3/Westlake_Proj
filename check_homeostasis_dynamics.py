@@ -1,0 +1,214 @@
+"""Inspect the homeostatic dynamics without training anything.
+
+Runs scripted movement against SocialHomeostasis_fullobs for each isolation
+condition and reports how the needs actually evolve. Use it to decide whether
+the rates in HOMEOSTASIS_CONFIG produce the behavior you want before spending
+hours on PPO.
+
+    conda activate marl && python check_homeostasis_dynamics.py
+
+Two scripted policies are run per condition:
+
+  approach_and_stay   - go to the partner and never leave. Shows how long
+                        satiation takes, i.e. whether the agent would even
+                        reach its set point within one episode.
+  approach_and_leave  - go to the partner, leave once the social need is
+                        satisfied, return when it has rebuilt. Shows how many
+                        contact bouts one episode can contain.
+
+The second policy is the target behavior. If it produces a single bout, the
+episode is too short (or the rates too slow) for the leave-and-return cycle to
+appear in training data.
+"""
+
+import argparse
+
+import numpy as np
+
+from current_config_xy import HOMEOSTASIS_CONFIG
+from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
+    ISOLATION_CONDITIONS,
+    SocialHomeostasis_fullobs,
+)
+
+UP, RIGHT, DOWN, LEFT, STAY = 0, 1, 2, 3, 4
+
+
+def step_toward(env):
+    """Greedy step reducing Manhattan distance to the partner."""
+    row_delta = env.agent2_pos[0] - env.agent1_pos[0]
+    col_delta = env.agent2_pos[1] - env.agent1_pos[1]
+
+    if row_delta < 0:
+        return UP
+    if row_delta > 0:
+        return DOWN
+    if col_delta > 0:
+        return RIGHT
+    if col_delta < 0:
+        return LEFT
+    return STAY
+
+
+def step_away(env):
+    """Greedy step increasing Manhattan distance, respecting the walls."""
+    row_delta = env.agent2_pos[0] - env.agent1_pos[0]
+    col_delta = env.agent2_pos[1] - env.agent1_pos[1]
+
+    if row_delta <= 0 and env.agent1_pos[0] < env.height - 1:
+        return DOWN
+    if row_delta > 0 and env.agent1_pos[0] > 0:
+        return UP
+    if col_delta <= 0 and env.agent1_pos[1] < env.width - 1:
+        return RIGHT
+    if col_delta > 0 and env.agent1_pos[1] > 0:
+        return LEFT
+    return STAY
+
+
+def approach_and_stay(env):
+    return step_toward(env)
+
+
+def approach_and_leave(env):
+    """Leave once the social need is satisfied, return when it has rebuilt.
+
+    The hysteresis band stops the agent oscillating one cell per step around
+    the set point.
+    """
+    satisfied = env.social_need <= env.social_set_point
+    rebuilt = env.social_need >= env.social_set_point + 0.05
+
+    if env.is_in_contact and satisfied:
+        return step_away(env)
+    if not env.is_in_contact and not rebuilt:
+        return step_away(env)
+    return step_toward(env)
+
+
+POLICIES = {
+    "approach_and_stay": approach_and_stay,
+    "approach_and_leave": approach_and_leave,
+}
+
+
+def force_condition(env, isolation_duration):
+    """Pin the episode to one isolation condition instead of a random draw."""
+    env.isolation_duration = isolation_duration
+    env.initial_social_need = env.get_initial_need(isolation_duration)
+    env.social_need = float(env.initial_social_need)
+
+
+def run_episode(env, policy, isolation_duration):
+    env.reset()
+    force_condition(env, isolation_duration)
+    # Always start from the same corner so latencies are comparable.
+    env.agent1_pos = [0, 0]
+
+    rewards = []
+    steps_to_set_point = None
+
+    while True:
+        action = policy(env)
+        _, reward, dones, info = env.step({"agent1": action, "agent2": STAY})
+        rewards.append(reward["agent1"])
+
+        if steps_to_set_point is None and env.social_need <= env.social_set_point:
+            steps_to_set_point = env.timesteps
+
+        if dones["__all__"]:
+            break
+
+    return info["agent1"], rewards, steps_to_set_point
+
+
+def sparkline(values, width=48):
+    """Coarse ASCII trace of a trajectory, sampled to `width` columns."""
+    blocks = " .:-=+*#%@"
+    if not values:
+        return ""
+    idx = np.linspace(0, len(values) - 1, width).astype(int)
+    sampled = np.asarray(values)[idx]
+    lo, hi = 0.0, 1.0
+    scaled = np.clip((sampled - lo) / (hi - lo), 0, 1)
+    return "".join(blocks[int(v * (len(blocks) - 1))] for v in scaled)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Check social homeostasis dynamics without training"
+    )
+    parser.add_argument("--ts", type=int, default=200, help="episode length")
+    parser.add_argument("--height", type=int, default=8)
+    parser.add_argument("--width", type=int, default=8)
+    args = parser.parse_args()
+
+    env_config = {"height": args.height, "width": args.width, "ts": args.ts}
+    env_config.update(HOMEOSTASIS_CONFIG)
+    env = SocialHomeostasis_fullobs(config=env_config)
+
+    print(f"episode length      : {args.ts} steps")
+    print(f"arena               : {args.height} x {args.width}, partner at {env.partner_pos}")
+    print(f"social set point    : {env.social_set_point}")
+    print(f"satiation rate      : {env.social_satiation_rate} per contact step")
+    print(f"build rate          : {env.social_build_rate} per isolated step")
+    print(f"reward scale        : {env.homeostatic_reward_scale}")
+    print(f"movement cost       : {env.movement_cost}")
+
+    for policy_name, policy in POLICIES.items():
+        print()
+        print("=" * 78)
+        print(f"policy: {policy_name}")
+        print("=" * 78)
+        header = (
+            f"{'isol':>5} {'need0':>6} {'latency':>8} {'contact':>8} "
+            f"{'bouts':>6} {'meanbout':>9} {'satiated':>9} {'reward':>9}"
+        )
+        print(header)
+        print("-" * len(header))
+
+        traces = []
+        for condition in ISOLATION_CONDITIONS:
+            metrics, rewards, steps_to_set_point = run_episode(env, policy, condition)
+            satiated = (
+                str(steps_to_set_point) if steps_to_set_point is not None else "never"
+            )
+            print(
+                f"{condition:>5} "
+                f"{metrics['initial_social_need']:>6.2f} "
+                f"{metrics['latency_to_first_contact']:>8} "
+                f"{metrics['total_contact_duration']:>8} "
+                f"{metrics['contact_bout_count']:>6} "
+                f"{metrics['mean_contact_bout_duration']:>9.1f} "
+                f"{satiated:>9} "
+                f"{sum(rewards):>9.2f}"
+            )
+            traces.append((condition, list(env.social_need_history), rewards))
+
+        print()
+        print("social need over the episode (space = 0.0, @ = 1.0):")
+        for condition, history, _ in traces:
+            print(f"  {condition}d |{sparkline(history)}|")
+
+        print()
+        print("per-step reward magnitude:")
+        for condition, _, rewards in traces:
+            arr = np.asarray(rewards)
+            print(
+                f"  {condition}d  min {arr.min():+.4f}  max {arr.max():+.4f}  "
+                f"mean {arr.mean():+.4f}"
+            )
+
+    print()
+    print("-" * 78)
+    print(
+        "If approach_and_leave shows 1 bout and 'satiated' is late or never,\n"
+        "the leave-and-return cycle will not fit in an episode. Either raise\n"
+        "social_satiation_rate / social_build_rate in HOMEOSTASIS_CONFIG\n"
+        "(current_config_xy.py) or raise the episode length via env_config['ts'].\n"
+        "Nothing in the environment code needs to change either way."
+    )
+
+
+if __name__ == "__main__":
+    main()
