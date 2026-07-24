@@ -25,7 +25,7 @@ import argparse
 
 import numpy as np
 
-from current_config_xy import HOMEOSTASIS_CONFIG
+from current_config_xy import HOMEOSTASIS_CONFIG, SOCIAL_EPISODE_LENGTH
 from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     ISOLATION_CONDITIONS,
     SocialHomeostasis_fullobs,
@@ -99,6 +99,15 @@ def force_condition(env, isolation_duration):
     env.social_need = float(env.initial_social_need)
 
 
+def first_departure_step(contact_history):
+    """Step at which the agent first broke contact, i.e. the first 1 -> 0
+    transition. None if it never left."""
+    for t in range(1, len(contact_history)):
+        if contact_history[t - 1] == 1 and contact_history[t] == 0:
+            return t + 1  # timesteps are 1-based
+    return None
+
+
 def run_episode(env, policy, isolation_duration):
     env.reset()
     force_condition(env, isolation_duration)
@@ -119,7 +128,13 @@ def run_episode(env, policy, isolation_duration):
         if dones["__all__"]:
             break
 
-    return info["agent1"], rewards, steps_to_set_point
+    episode = dict(info["agent1"])
+    episode["steps_to_set_point"] = steps_to_set_point
+    episode["left_at"] = first_departure_step(env.contact_history)
+    episode["min_bout"] = min(env.contact_bout_lengths) if env.contact_bout_lengths else 0
+    episode["mean_gap"] = float(np.mean(env.gap_lengths)) if env.gap_lengths else 0.0
+    episode["ended_in_contact"] = bool(env.contact_history[-1])
+    return episode, rewards
 
 
 def sparkline(values, width=48):
@@ -138,7 +153,12 @@ def main():
     parser = argparse.ArgumentParser(
         description="Check social homeostasis dynamics without training"
     )
-    parser.add_argument("--ts", type=int, default=200, help="episode length")
+    parser.add_argument(
+        "--ts",
+        type=int,
+        default=SOCIAL_EPISODE_LENGTH,
+        help="episode length (defaults to the configured training value)",
+    )
     parser.add_argument("--height", type=int, default=8)
     parser.add_argument("--width", type=int, default=8)
     args = parser.parse_args()
@@ -161,27 +181,35 @@ def main():
         print(f"policy: {policy_name}")
         print("=" * 78)
         header = (
-            f"{'isol':>5} {'need0':>6} {'latency':>8} {'contact':>8} "
-            f"{'bouts':>6} {'meanbout':>9} {'satiated':>9} {'reward':>9}"
+            f"{'isol':>5} {'need0':>6} {'contact@':>9} {'satiated@':>10} "
+            f"{'left@':>7} {'bouts':>6} {'meanbout':>9} {'minbout':>8} "
+            f"{'meangap':>8} {'total':>6} {'endneed':>8} {'reward':>8}"
         )
         print(header)
         print("-" * len(header))
 
         traces = []
         for condition in ISOLATION_CONDITIONS:
-            metrics, rewards, steps_to_set_point = run_episode(env, policy, condition)
+            m, rewards = run_episode(env, policy, condition)
             satiated = (
-                str(steps_to_set_point) if steps_to_set_point is not None else "never"
+                str(m["steps_to_set_point"])
+                if m["steps_to_set_point"] is not None
+                else "never"
             )
+            left = str(m["left_at"]) if m["left_at"] is not None else "never"
             print(
                 f"{condition:>5} "
-                f"{metrics['initial_social_need']:>6.2f} "
-                f"{metrics['latency_to_first_contact']:>8} "
-                f"{metrics['total_contact_duration']:>8} "
-                f"{metrics['contact_bout_count']:>6} "
-                f"{metrics['mean_contact_bout_duration']:>9.1f} "
-                f"{satiated:>9} "
-                f"{sum(rewards):>9.2f}"
+                f"{m['initial_social_need']:>6.2f} "
+                f"{m['latency_to_first_contact']:>9} "
+                f"{satiated:>10} "
+                f"{left:>7} "
+                f"{m['contact_bout_count']:>6} "
+                f"{m['mean_contact_bout_duration']:>9.1f} "
+                f"{m['min_bout']:>8} "
+                f"{m['mean_gap']:>8.1f} "
+                f"{m['total_contact_duration']:>6} "
+                f"{m['final_social_need']:>8.3f} "
+                f"{sum(rewards):>8.2f}"
             )
             traces.append((condition, list(env.social_need_history), rewards))
 

@@ -14,14 +14,19 @@ import torch
 
 SOCIAL_CONDITION = "SocialHomeostasis_fullobs"
 
+# Episode length for the social task. Longer than the cooperative task's 200
+# steps so that the 5-day condition has room to approach, satiate and then
+# leave within a single episode.
+SOCIAL_EPISODE_LENGTH = 300
+
 # Homeostasis parameters for the social task. Every rate lives here, so the
 # dynamics can be retuned without touching the environment code.
 HOMEOSTASIS_CONFIG = {
     "social_need_min": 0.0,
     "social_need_max": 1.0,
     "social_set_point": 0.2,
-    "social_build_rate": 0.001,
-    "social_satiation_rate": 0.005,
+    "social_build_rate": 0.002,
+    "social_satiation_rate": 0.01,
     "solitude_need_min": 0.0,
     "solitude_need_max": 1.0,
     "solitude_set_point": 0.1,
@@ -45,6 +50,7 @@ def get_config(args):
     is_social = args.condition == SOCIAL_CONDITION
     if is_social:
         env_config.update(HOMEOSTASIS_CONFIG)
+        env_config["ts"] = SOCIAL_EPISODE_LENGTH
     ENV_CLASSES = {
         "MultiAgentSync_fullobs": MultiAgentSync_fullobs,
         "MultiAgentSing_fullobs": MultiAgentSing_fullobs,
