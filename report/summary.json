@@ -1,0 +1,66 @@
+{
+  "run": "social_homeostasis_20260726 / PPO_2026-07-26_17-09-20",
+  "iterations": 4000,
+  "timesteps": 16000000,
+  "final_reward_mean": 4.391,
+  "peak_reward_mean": 5.185,
+  "peak_iter": 688,
+  "behavior": {
+    "isolation_days": [
+      0,
+      1,
+      3,
+      5
+    ],
+    "initial_need": [
+      0.1,
+      0.4,
+      0.73,
+      0.88
+    ],
+    "latency": [
+      49.5,
+      3.9,
+      3.8,
+      4.2
+    ],
+    "total_contact": [
+      32.2,
+      57.1,
+      88.4,
+      101.5
+    ],
+    "mean_bout": [
+      8.6,
+      13.7,
+      22.2,
+      25.8
+    ],
+    "end_need": [
+      0.212,
+      0.215,
+      0.182,
+      0.179
+    ],
+    "p_leave_satiated": [
+      0.191,
+      0.177,
+      0.178,
+      0.165
+    ],
+    "p_leave_needy": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "spearman_rho": 0.969,
+    "spearman_p": 2.3e-122,
+    "n_episodes": 200,
+    "pooled_p_leave_satiated": 0.177,
+    "pooled_p_leave_needy": 0.0,
+    "n_satiated_steps": 4282,
+    "n_needy_steps": 9604,
+    "mean_need_at_departure": 0.147
+  }
+}

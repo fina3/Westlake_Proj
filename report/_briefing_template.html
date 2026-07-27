@@ -1,0 +1,306 @@
+<title>Social Homeostasis — Run Briefing</title>
+<style>
+  :root {
+    --ink: #16202b;
+    --ink-soft: #3a4757;
+    --paper: #f6f8fa;
+    --surface: #ffffff;
+    --line: #d9e0e8;
+    --primary: #2a6f97;
+    --accent: #e4572e;
+    --good: #2e7d5b;
+    --muted: #6d7a8c;
+    --plate: #ffffff;
+    --shadow: 0 1px 2px rgba(22,32,43,.06), 0 6px 18px rgba(22,32,43,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #e7edf3;
+      --ink-soft: #aeb9c6;
+      --paper: #0f1620;
+      --surface: #16202b;
+      --line: #2a3846;
+      --primary: #6fb1d6;
+      --accent: #f2764f;
+      --good: #63b98c;
+      --muted: #8494a4;
+      --plate: #f4f6f8;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="light"] {
+    --ink: #16202b; --ink-soft: #3a4757; --paper: #f6f8fa; --surface: #ffffff;
+    --line: #d9e0e8; --primary: #2a6f97; --accent: #e4572e; --good: #2e7d5b;
+    --muted: #6d7a8c; --plate: #ffffff;
+    --shadow: 0 1px 2px rgba(22,32,43,.06), 0 6px 18px rgba(22,32,43,.05);
+  }
+  :root[data-theme="dark"] {
+    --ink: #e7edf3; --ink-soft: #aeb9c6; --paper: #0f1620; --surface: #16202b;
+    --line: #2a3846; --primary: #6fb1d6; --accent: #f2764f; --good: #63b98c;
+    --muted: #8494a4; --plate: #f4f6f8;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+    font-size: 17px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 4rem 1.5rem 5rem; }
+
+  .serif {
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  }
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
+    font-size: .72rem; letter-spacing: .16em; text-transform: uppercase;
+    color: var(--primary); margin: 0 0 1rem;
+  }
+  h1 {
+    font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.12; margin: 0 0 1rem;
+    font-weight: 600; letter-spacing: -.01em; text-wrap: balance;
+  }
+  .deck { font-size: 1.18rem; color: var(--ink-soft); margin: 0 0 1.75rem; text-wrap: pretty; }
+
+  .meta {
+    display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: .78rem; color: var(--muted);
+    padding-bottom: 1.5rem; border-bottom: 1px solid var(--line);
+  }
+  .badges { display: flex; gap: .5rem; margin-left: auto; }
+  .badge {
+    display: inline-flex; align-items: center; gap: .4rem;
+    font-family: ui-monospace, Menlo, monospace; font-size: .72rem; letter-spacing: .04em;
+    padding: .25rem .6rem; border-radius: 999px;
+    color: var(--good); border: 1px solid color-mix(in srgb, var(--good) 45%, transparent);
+    background: color-mix(in srgb, var(--good) 12%, transparent);
+  }
+  .badge::before { content: ""; width: .5rem; height: .5rem; border-radius: 999px; background: var(--good); }
+
+  h2 {
+    font-size: 1.35rem; font-weight: 600; letter-spacing: -.005em;
+    margin: 3rem 0 1rem; padding-top: 1.5rem; border-top: 1px solid var(--line);
+    text-wrap: balance;
+  }
+  h2:first-of-type { border-top: none; padding-top: 0; }
+  p { margin: 0 0 1rem; }
+  strong { font-weight: 600; }
+
+  .stats {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
+    background: var(--line); border: 1px solid var(--line); border-radius: 10px;
+    overflow: hidden; margin: 2rem 0 .5rem; box-shadow: var(--shadow);
+  }
+  .stat { background: var(--surface); padding: 1.1rem 1.15rem; }
+  .stat .k {
+    font-family: ui-monospace, Menlo, monospace; font-size: .66rem;
+    letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0 0 .45rem;
+  }
+  .stat .v {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 1.5rem; font-weight: 600; line-height: 1; color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .stat .s { font-size: .74rem; color: var(--ink-soft); margin-top: .35rem; }
+  @media (max-width: 620px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+
+  figure { margin: 1.5rem 0; }
+  .plate {
+    background: var(--plate); border: 1px solid var(--line); border-radius: 10px;
+    padding: 1rem; box-shadow: var(--shadow);
+  }
+  .plate img { width: 100%; height: auto; display: block; border-radius: 4px; }
+  figcaption { font-size: .85rem; color: var(--muted); margin-top: .7rem; line-height: 1.5; }
+  figcaption b { color: var(--ink-soft); font-weight: 600; }
+
+  .eq {
+    background: var(--surface); border: 1px solid var(--line);
+    border-left: 3px solid var(--primary); border-radius: 8px;
+    padding: 1rem 1.2rem; margin: 1.1rem 0;
+  }
+  .eq .lbl {
+    font-family: ui-monospace, Menlo, monospace; font-size: .68rem; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--primary); margin: 0 0 .5rem;
+  }
+  .eq math { font-size: 1.15rem; color: var(--ink); overflow-x: auto; }
+  .eq .note { font-size: .84rem; color: var(--muted); margin: .55rem 0 0; }
+
+  .tablewrap { overflow-x: auto; margin: 1.25rem 0; border: 1px solid var(--line); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  caption { caption-side: bottom; font-size: .8rem; color: var(--muted); padding: .6rem; text-align: left; }
+  th, td {
+    padding: .6rem .8rem; text-align: right; border-bottom: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  th:first-child, td:first-child { text-align: left; font-family: inherit; }
+  thead th {
+    font-size: .68rem; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--muted); font-weight: 600; background: var(--surface);
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: color-mix(in srgb, var(--primary) 6%, transparent); }
+
+  .caveats { list-style: none; padding: 0; margin: 1rem 0; }
+  .caveats li {
+    position: relative; padding: .5rem 0 .5rem 1.5rem; border-bottom: 1px solid var(--line);
+    font-size: .95rem; color: var(--ink-soft);
+  }
+  .caveats li:last-child { border-bottom: none; }
+  .caveats li::before {
+    content: ""; position: absolute; left: 0; top: .95rem;
+    width: .5rem; height: .5rem; border: 1.5px solid var(--accent); border-radius: 999px;
+  }
+
+  footer {
+    margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line);
+    font-family: ui-monospace, Menlo, monospace; font-size: .74rem; color: var(--muted);
+    display: flex; flex-wrap: wrap; gap: .4rem 1.5rem;
+  }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Computational model · social homeostasis</p>
+    <h1 class="serif">A reinforcement-learned agent regulates a social need like an isolated mouse</h1>
+    <p class="deck">A recurrent PPO agent, rewarded only for reducing internal-need error against a stationary partner, spontaneously develops isolation-graded approach and satiation-gated withdrawal — two hallmark signatures of rodent social behaviour.</p>
+    <div class="meta">
+      <span>run · social_homeostasis_20260726</span>
+      <span>2026-07-27</span>
+      <span>4000 iters · 16M steps</span>
+      <span class="badges">
+        <span class="badge">Q1 PASS</span>
+        <span class="badge">Q2 PASS</span>
+      </span>
+    </div>
+  </header>
+
+  <div class="stats">
+    <div class="stat">
+      <p class="k">Training</p>
+      <p class="v">4000</p>
+      <p class="s">iterations · 16M timesteps · 53,333 episodes</p>
+    </div>
+    <div class="stat">
+      <p class="k">Episode return</p>
+      <p class="v">+4.39</p>
+      <p class="s">final mean · peak +5.19 @ iter 688</p>
+    </div>
+    <div class="stat">
+      <p class="k">Q1 · isolation → contact</p>
+      <p class="v">+0.969</p>
+      <p class="s">Spearman ρ · p = 2×10⁻¹²²</p>
+    </div>
+    <div class="stat">
+      <p class="k">Q2 · leave when satiated</p>
+      <p class="v">0.18<span style="color:var(--muted);font-size:1rem"> / 0.00</span></p>
+      <p class="s">P(leave) satiated vs. needy</p>
+    </div>
+  </div>
+
+  <h2 class="serif">The model in one paragraph</h2>
+  <p>A single learning agent moves on an 8×8 grid alongside a <strong>stationary partner</strong>. It carries two opposing internal <em>needs</em>: <strong>social need</strong> (rises when alone, falls in contact) and <strong>solitude need</strong> (rises in prolonged contact, falls apart). Each need has a comfort <em>set point</em>. The agent never receives a bonus for contact itself — it is rewarded purely for <strong>reducing the distance between its needs and their set points</strong>. That single design choice is what forces the natural approach → satiate → leave cycle rather than clinging.</p>
+
+  <h2 class="serif">Governing equations</h2>
+
+  <div class="eq">
+    <p class="lbl">1 · Need dynamics (isolation growth)</p>
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mfrac><mrow><mi>d</mi><mi>N</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac>
+      <mo>=</mo><mi>k</mi><mo>(</mo><msub><mi>N</mi><mtext>max</mtext></msub><mo>−</mo><mi>N</mi><mo>)</mo>
+      <mo>&#x2003;</mo><mo>⇒</mo><mo>&#x2003;</mo>
+      <msub><mi>N</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub>
+      <mo>=</mo><msub><mi>N</mi><mi>t</mi></msub><mo>+</mo>
+      <mi>k</mi><mo>(</mo><msub><mi>N</mi><mtext>max</mtext></msub><mo>−</mo><msub><mi>N</mi><mi>t</mi></msub><mo>)</mo>
+    </math>
+    <p class="note">Growth proportional to remaining headroom → need saturates asymptotically. One build rate <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>k</mi><mo>=</mo><mn>0.002</mn></math> governs both pre-episode isolation and in-episode loneliness, so the isolation→need relationship is a consequence of the model, not a lookup table.</p>
+  </div>
+
+  <div class="eq">
+    <p class="lbl">2 · Homeostatic error (discomfort)</p>
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mi>E</mi><mo>=</mo>
+      <msub><mi>w</mi><mtext>soc</mtext></msub>
+      <msup><mrow><mo>(</mo><msub><mi>N</mi><mtext>soc</mtext></msub><mo>−</mo><msub><mi>S</mi><mtext>soc</mtext></msub><mo>)</mo></mrow><mn>2</mn></msup>
+      <mo>+</mo>
+      <msub><mi>w</mi><mtext>sol</mtext></msub>
+      <msup><mrow><mo>(</mo><msub><mi>N</mi><mtext>sol</mtext></msub><mo>−</mo><msub><mi>S</mi><mtext>sol</mtext></msub><mo>)</mo></mrow><mn>2</mn></msup>
+    </math>
+    <p class="note">Squared distance of each need from its set point (<math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>S</mi><mtext>soc</mtext></msub><mo>=</mo><mn>0.2</mn></math>, <math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>S</mi><mtext>sol</mtext></msub><mo>=</mo><mn>0.1</mn></math>). Squaring penalises large discomfort disproportionately.</p>
+  </div>
+
+  <div class="eq">
+    <p class="lbl">3 · Reward (per timestep)</p>
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <msub><mi>r</mi><mi>t</mi></msub><mo>=</mo>
+      <mi>α</mi><mo>(</mo><msub><mi>E</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>−</mo><msub><mi>E</mi><mi>t</mi></msub><mo>)</mo>
+      <mo>−</mo><mi>c</mi><mo>·</mo><mn>1</mn>
+      <mo>[</mo><msub><mi>a</mi><mi>t</mi></msub><mo>≠</mo><mtext>stay</mtext><mo>]</mo>
+    </math>
+    <p class="note">Reward = reduction in discomfort, scaled by <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>α</mi><mo>=</mo><mn>20</mn></math>, minus a movement cost <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>c</mi><mo>=</mo><mn>0.01</mn></math> paid on every non-stay action.</p>
+  </div>
+
+  <div class="eq">
+    <p class="lbl">4 · Why the return plateaus (telescoping)</p>
+    <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+      <mi>G</mi><mo>=</mo>
+      <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mi>T</mi></munderover>
+      <msub><mi>r</mi><mi>t</mi></msub>
+      <mo>=</mo>
+      <mi>α</mi><mo>(</mo><msub><mi>E</mi><mn>0</mn></msub><mo>−</mo><msub><mi>E</mi><mi>T</mi></msub><mo>)</mo>
+      <mo>−</mo><mtext>(movement cost)</mtext>
+    </math>
+    <p class="note">The per-step error changes cancel across the episode, so the total return equals the total discomfort removed. Once the agent drives <math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>E</mi><mi>T</mi></msub><mo>≈</mo><mn>0</mn></math>, the return hits a ceiling set by the reward's own structure — which is exactly the observed plateau.</p>
+  </div>
+
+  <h2 class="serif">Training outcome</h2>
+  <figure>
+    <div class="plate"><img alt="Left: episode return rising from −4 to a plateau near +4 over 4000 iterations. Right: final social need per episode converging onto the 0.2 set point, with the worst-case episode settling near 0.27." src="data:image/png;base64,__FIG_TRAINING_B64__"></div>
+    <figcaption><b>Left — learning curve.</b> Episode return climbs from −4 to a stable +3.5–5 band by ~iter 150; the remaining 3,800 iterations buy stability, not height (the telescoping ceiling above). <b>Right — regulation.</b> The <em>typical</em> episode ends with social need locked on the 0.2 set point; even the <em>worst</em> episode settles near 0.27 — the agent regulates consistently, not just on average.</figcaption>
+  </figure>
+
+  <h2 class="serif">Behavioural signatures</h2>
+  <p>Evaluated on the trained checkpoint across four prior-isolation conditions (0, 1, 3, 5 days), 50 episodes each — <strong>n = 200 rollouts</strong>.</p>
+  <figure>
+    <div class="plate"><img alt="Three panels: total contact rising with isolation (Spearman rho +0.969); latency to first contact dropping sharply from ~50 steps at 0 days to ~4 steps once isolated; probability of leaving is 0.18 when satiated versus 0.00 when still needy." src="data:image/png;base64,__FIG_BEHAVIOR_B64__"></div>
+    <figcaption><b>Q1 — isolation-dependent contact.</b> Longer prior isolation → more total contact (ρ = +0.969, p = 2×10⁻¹²²) and near-instant approach. <b>Q2 — need-gated withdrawal.</b> The agent leaves with probability 0.18 once satiated but <b>never once</b> across 9,604 in-contact steps while still needy.</figcaption>
+  </figure>
+
+  <div class="tablewrap">
+    <table>
+      <caption>Per-condition behavioural aggregates (n = 200). End need lands on the 0.2 set point across all conditions.</caption>
+      <thead>
+        <tr>
+          <th>Prior isolation</th><th>Init need</th><th>Latency</th>
+          <th>Total contact</th><th>Mean bout</th><th>End need</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>0 days</td><td>0.10</td><td>49.5</td><td>32.2</td><td>8.6</td><td>0.212</td></tr>
+        <tr><td>1 day</td><td>0.40</td><td>3.9</td><td>57.1</td><td>13.7</td><td>0.215</td></tr>
+        <tr><td>3 days</td><td>0.73</td><td>3.8</td><td>88.4</td><td>22.2</td><td>0.182</td></tr>
+        <tr><td>5 days</td><td>0.88</td><td>4.2</td><td>101.5</td><td>25.8</td><td>0.179</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="serif">Reading it honestly</h2>
+  <ul class="caveats">
+    <li>This is a <strong>qualitative analogy</strong> to rodent behaviour, not a quantitative fit — matching a specific mouse dataset would require overlaying these curves on lab data.</li>
+    <li>Q1's need-rises-with-isolation is partly built into the environment; the agent still had to <strong>learn</strong> to convert higher need into faster, closer, longer contact.</li>
+    <li>The Q2 strength is the <strong>contrast</strong> (0.18 vs exactly 0.00), not that the agent always leaves when satiated — withdrawal is entirely satiation-gated.</li>
+    <li>Numbers are from the best-by-reward checkpoint (iter 1320); the final checkpoint is equivalent. Evaluation used the deterministic partner.</li>
+  </ul>
+
+  <footer>
+    <span>PPO · RLlib 2.2 · recurrent actor-critic (256)</span>
+    <span>α=20 · c=0.01 · k=0.002 · Ssoc=0.2 · Ssol=0.1</span>
+    <span>episode = 300 steps · grid 8×8</span>
+  </footer>
+</div>
