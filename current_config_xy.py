@@ -27,6 +27,11 @@ HOMEOSTASIS_CONFIG = {
     "social_set_point": 0.2,
     "social_build_rate": 0.002,
     "social_satiation_rate": 0.01,
+    # Prior isolation is simulated with the build rate above rather than looked
+    # up, so these two values plus social_build_rate fix the initial need of
+    # every isolation condition.
+    "baseline_social_need": 0.10,
+    "isolation_steps_per_day": 200,
     "solitude_need_min": 0.0,
     "solitude_need_max": 1.0,
     "solitude_set_point": 0.1,

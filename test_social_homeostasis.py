@@ -14,9 +14,7 @@ import pytest
 
 from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     ISOLATION_CONDITIONS,
-    ISOLATION_TO_INITIAL_NEED,
     SocialHomeostasis_fullobs,
-    social_need_from_isolation,
 )
 
 # Action encoding, as in _move: 0=up, 1=right, 2=down, 3=left, 4=nothing.
@@ -104,8 +102,46 @@ def test_initial_need_is_applied_at_reset():
     env = make_env()
     for _ in range(50):
         env.reset()
-        assert env.social_need == ISOLATION_TO_INITIAL_NEED[env.isolation_duration]
+        assert env.social_need == env.get_initial_need(env.isolation_duration)
         assert env.initial_social_need == env.social_need
+
+
+def test_zero_isolation_gives_the_baseline_need():
+    env = make_env()
+
+    assert env.get_initial_need(0) == pytest.approx(env.baseline_social_need)
+
+
+def test_initial_need_comes_from_the_in_episode_rule():
+    """The isolation period must use the same update rule the episode uses, so
+    the two cannot drift apart."""
+    env = make_env()
+
+    # One day of isolation, applied by hand with the episode's own rule.
+    need = env.baseline_social_need
+    for _ in range(env.isolation_steps_per_day):
+        need = env.accumulate_social_need(need)
+
+    assert env.get_initial_need(1) == pytest.approx(need)
+
+
+def test_isolation_effect_saturates():
+    """Equal increments of isolation must produce shrinking increases in need -
+    an emergent property of headroom-proportional growth, not a stipulation."""
+    env = make_env()
+    needs = [env.get_initial_need(d) for d in (0, 1, 2, 3, 4, 5)]
+    increments = [b - a for a, b in zip(needs, needs[1:])]
+
+    assert increments == sorted(increments, reverse=True)
+    assert all(i > 0 for i in increments)
+    assert env.get_initial_need(100) <= env.social_need_max
+
+
+def test_need_growth_never_exceeds_the_ceiling():
+    env = make_env()
+    need = env.social_need_max
+
+    assert env.accumulate_social_need(need) == pytest.approx(env.social_need_max)
 
 
 def test_all_isolation_conditions_are_sampled():
@@ -119,16 +155,6 @@ def test_all_isolation_conditions_are_sampled():
         seen.add(env.isolation_duration)
 
     assert seen == set(ISOLATION_CONDITIONS)
-
-
-def test_saturating_alternative_plateaus():
-    """The optional continuous mapping must not grow without bound."""
-    values = [social_need_from_isolation(d) for d in (0, 1, 3, 5, 20, 100)]
-
-    assert values == sorted(values)
-    # The jump from 5 to 20 days must be far smaller than 0 to 5 days.
-    assert (values[4] - values[3]) < (values[3] - values[0]) / 4
-    assert values[-1] <= 1.0
 
 
 # --------------------------------------------------------------------- #

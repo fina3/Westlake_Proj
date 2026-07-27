@@ -2770,24 +2770,6 @@ class MultiAgentSing_noobs(MultiAgentEnv):
 # episode so that every training batch contains a mix of conditions.
 ISOLATION_CONDITIONS = (0, 1, 3, 5)
 
-# Longer isolation -> higher social need at the start of the reunion episode.
-# Deliberately a lookup table for the first implementation: easy to debug, and
-# easy to swap for the saturating function below.
-ISOLATION_TO_INITIAL_NEED = {0: 0.10, 1: 0.40, 3: 0.70, 5: 0.90}
-
-
-def social_need_from_isolation(
-    isolation_duration, baseline=0.10, maximum_increase=0.85, tau=2.0
-):
-    """Saturating alternative to the ISOLATION_TO_INITIAL_NEED lookup table.
-
-    Not used by default. Kept here so the table can be replaced by a continuous
-    mapping that plateaus instead of growing forever - point get_initial_need()
-    at this function and nothing else needs to change.
-    """
-    increase = maximum_increase * (1.0 - np.exp(-isolation_duration / tau))
-    return float(baseline + increase)
-
 
 class SocialHomeostasis_fullobs(MultiAgentEnv):
     """One moving agent (agent1) and one stationary social partner (agent2).
@@ -2801,6 +2783,11 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
     (not by the network):
       social need   - rises in isolation, falls during contact
       solitude need - rises during contact, falls in isolation
+
+    The initial social need of each isolation condition is not stipulated: the
+    prior isolation period is simulated step by step with the same rule that
+    governs need during the episode, so the isolation -> need relationship and
+    its saturation at long durations are both consequences of one parameter.
     Reward is the reduction in squared error against their set points, so
     contact only pays while the agent is actually socially deprived. The target
     behavior is: longer prior isolation -> higher initial social need -> faster
@@ -2832,6 +2819,12 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         self.social_set_point = config.get("social_set_point", 0.2)
         self.social_build_rate = config.get("social_build_rate", 0.001)
         self.social_satiation_rate = config.get("social_satiation_rate", 0.005)
+        # Social need after zero isolation, and how many environment steps one
+        # "day" of prior isolation corresponds to. Together with the build rate
+        # these determine the initial need for every condition - there is no
+        # separate isolation -> need table to keep in sync.
+        self.baseline_social_need = config.get("baseline_social_need", 0.10)
+        self.isolation_steps_per_day = config.get("isolation_steps_per_day", 200)
 
         self.solitude_need_min = config.get("solitude_need_min", 0.0)
         self.solitude_need_max = config.get("solitude_need_max", 1.0)
@@ -2946,9 +2939,34 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
     def reset_partner_position(self):
         self.agent2_pos = list(self.partner_pos)
 
+    def accumulate_social_need(self, need):
+        """One step of isolation.
+
+        Growth is proportional to the remaining headroom, so need approaches
+        its ceiling asymptotically rather than rising linearly into a clip.
+        This is the discrete form of dN/dt = k(N_max - N), whose solution is a
+        saturating exponential - so the plateau at long isolation is a
+        consequence of the update rule, not a separate assumption.
+        """
+        return need + self.social_build_rate * (self.social_need_max - need)
+
+    def simulate_isolation(self, isolation_duration):
+        """Run the prior isolation period rather than looking up its effect.
+
+        Uses exactly the same per-step rule that governs social need during the
+        episode, so one parameter (social_build_rate) determines both how need
+        grows while the agent is away from the partner and how much need each
+        isolation condition starts with. There is no second specification that
+        could drift out of agreement with the first.
+        """
+        need = self.baseline_social_need
+        for _ in range(int(isolation_duration * self.isolation_steps_per_day)):
+            need = self.accumulate_social_need(need)
+        return float(np.clip(need, self.social_need_min, self.social_need_max))
+
     def get_initial_need(self, isolation_duration):
         """Single point of truth for isolation -> initial social need."""
-        return ISOLATION_TO_INITIAL_NEED[isolation_duration]
+        return self.simulate_isolation(isolation_duration)
 
     def reset_homeostatic_state(self):
         self.isolation_duration = random.choice(ISOLATION_CONDITIONS)
@@ -3084,7 +3102,8 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
             self.total_contact_steps += 1
 
         else:
-            self.social_need += self.social_build_rate
+            # Same rule as the simulated isolation period before the episode.
+            self.social_need = self.accumulate_social_need(self.social_need)
             self.solitude_need -= self.solitude_recovery_rate
 
             if was_in_contact and self.contact_duration > 0:

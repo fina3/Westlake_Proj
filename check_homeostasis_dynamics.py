@@ -181,7 +181,7 @@ def main():
         print(f"policy: {policy_name}")
         print("=" * 78)
         header = (
-            f"{'isol':>5} {'need0':>6} {'contact@':>9} {'satiated@':>10} "
+            f"{'isol':>5} {'need0':>6} {'contact@':>9} {'satiated@':>12} "
             f"{'left@':>7} {'bouts':>6} {'meanbout':>9} {'minbout':>8} "
             f"{'meangap':>8} {'total':>6} {'endneed':>8} {'reward':>8}"
         )
@@ -191,17 +191,20 @@ def main():
         traces = []
         for condition in ISOLATION_CONDITIONS:
             m, rewards = run_episode(env, policy, condition)
-            satiated = (
-                str(m["steps_to_set_point"])
-                if m["steps_to_set_point"] is not None
-                else "never"
-            )
+            if m["initial_social_need"] <= env.social_set_point:
+                # Nothing was satiated: this condition starts under the set
+                # point, so reporting a step number would be misleading.
+                satiated = "below@reset"
+            elif m["steps_to_set_point"] is not None:
+                satiated = str(m["steps_to_set_point"])
+            else:
+                satiated = "never"
             left = str(m["left_at"]) if m["left_at"] is not None else "never"
             print(
                 f"{condition:>5} "
                 f"{m['initial_social_need']:>6.2f} "
                 f"{m['latency_to_first_contact']:>9} "
-                f"{satiated:>10} "
+                f"{satiated:>12} "
                 f"{left:>7} "
                 f"{m['contact_bout_count']:>6} "
                 f"{m['mean_contact_bout_duration']:>9.1f} "

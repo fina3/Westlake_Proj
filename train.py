@@ -126,6 +126,13 @@ if __name__ == "__main__":
     )
     reporter.add_metric_column("policy_reward_mean")
     print(args.output_dir)
+    # Normalize the --resume flag: treat bool False, the string "False", and
+    # None all as "start fresh". Any other value is the name of an existing
+    # experiment folder to resume from. (argparse defaults --resume to bool
+    # False, so comparing only against the string "False" wrongly enabled
+    # resume on direct `python train.py` runs and crashed TrialRunner init.)
+    fresh_start = args.resume in (False, "False", None)
+
     # Run training
     analysis = tune.run(
         PPOTrainer,
@@ -139,8 +146,8 @@ if __name__ == "__main__":
         local_dir=args.output_dir,
         verbose=1,
         restore=restore_path,
-        name=None if args.resume == "False" else args.resume,
-        resume=False if args.resume == "False" else True,
+        name=None if fresh_start else args.resume,
+        resume=False if fresh_start else True,
     )
 
     # Find best result - the dir here can be used for the next training stage
