@@ -151,16 +151,17 @@ const SECTIONS = [
       "Locks onto ≈0.20 and holds — direct evidence of successful regulation, not just reward-chasing.",
       "Drifting above the set point = under-satiating; far below = over-clinging."],
     ["cm:final_solitude_need_mean", "custom_metrics/final_solitude_need_mean",
-      "The opposing 'crowding' need at episode end.",
-      "Confirms the agent balances BOTH needs, not just loneliness — the tension that produces leaving.",
-      "Settling near its own 0.1 set point.",
-      "Holds low, near its set point — the agent isn't over-staying to the point of crowding stress.",
-      "A rise would mean the agent lingers in contact too long."],
+      "The opposing 'crowding' need at episode end (set point = 0.1).",
+      "Confirms whether the agent balances BOTH needs, not just loneliness — the tension that should produce leaving.",
+      "Ideally settling near its 0.1 set point.",
+      "Ends near ~0.005 — well BELOW the 0.1 set point, i.e. episodes typically finish on the 'plenty of space' side. Solitude is regulated far more loosely than social need (which lands right on 0.2). It stays low because leaving contact quickly drains it; it reads as the weaker of the two drives in the learned policy — worth noting, not clearly wrong.",
+      "If it climbed toward or past 0.1, the agent would be over-staying in contact.",
+      "caveat"],
     ["cm:total_contact_duration_mean", "custom_metrics/total_contact_duration_mean",
-      "Total timesteps spent in contact with the partner, per episode.",
+      "Total timesteps spent in contact with the partner, per episode (averaged over the random mix of isolation conditions).",
       "The primary behavioural OUTPUT — the analogue of 'time spent socialising'.",
       "A rise as the agent learns to seek contact when needed.",
-      "Climbs and stabilises as the policy learns to approach — later shown to scale with isolation (ρ=+0.97).",
+      "Rises ~46 → ~70 by iter 120 then holds ~70-76. The pooled average is modest; the real result is that this contact becomes strongly GRADED by isolation (per-condition eval: ρ=+0.97), which the pooled curve hides.",
       "Flat-at-zero would mean it never learned to approach."],
     ["cm:latency_to_first_contact_mean", "custom_metrics/latency_to_first_contact_mean",
       "Timesteps before the agent first reaches the partner.",
@@ -172,14 +173,14 @@ const SECTIONS = [
       "Number of separate contact episodes ('bouts') per episode.",
       "Distinguishes healthy approach→leave→return cycling from a single permanent clamp.",
       "Several bouts (not 1), meaning the agent leaves and returns.",
-      "Settles at ~4 bouts — the leave-and-return cycle fits inside an episode, as designed.",
+      "Overshoots to ~8 bouts early (iter ~120), then settles to ~4 — the leave-and-return cycle fits inside an episode, as designed.",
       "Exactly 1 bout would mean it approached once and never left (clinging)."],
     ["cm:mean_contact_bout_duration_mean", "custom_metrics/mean_contact_bout_duration_mean",
       "Average length of each contact bout.",
       "How long a single visit lasts — reads out the satiation rate.",
-      "Stable, moderate bouts (paired with the bout count).",
-      "Stabilises to visits long enough to satiate but short enough to leave — balanced against bout count.",
-      "Runaway growth = staying too long; near-zero = leaving before satiating."],
+      "A trend that mirrors the bout count (fewer bouts ⇒ longer each).",
+      "Grows steadily 8 → 19 steps over training as the bout count falls from ~8 to ~4 — the agent consolidates into fewer, longer visits rather than many brief ones.",
+      "Runaway growth toward the episode length = collapsing into one long clamp; near-zero = leaving before satiating."],
     ["cm:mean_partner_distance_mean", "custom_metrics/mean_partner_distance_mean",
       "Average grid distance to the partner across the episode.",
       "A continuous proxy for social proximity / preference.",
@@ -195,11 +196,12 @@ const SECTIONS = [
   ]],
   ["Optimization — PPO health", [
     ["vf_explained_var", "learner/policy1/vf_explained_var",
-      "Fraction of the return's variance the critic (value function) explains.",
-      "Key learning-health metric: a good critic makes the advantage estimates reliable, which is what drives stable policy improvement.",
-      "A climb toward 1.0.",
-      "Rises toward ~1 — the critic predicts returns well, so policy updates are well-grounded.",
-      "Staying near 0 or going negative = the critic isn't learning; policy gradients get noisy."],
+      "1 − Var(return − critic_prediction) / Var(return). =1 perfect, =0 no better than the mean, <0 worse.",
+      "Reads as critic quality — but it is a RATIO, so it is only meaningful when the value targets actually vary.",
+      "Ideally a climb toward 1.0 — but cross-check vf_loss before trusting it.",
+      "Peaks ~0.85 early, then DECAYS to ~0 / slightly negative (now −0.18). Looks alarming but is benign: vf_loss simultaneously fell to ~0.0002, so the critic's absolute error is tiny. Once the agent regulates at its set point, per-step value targets are nearly constant — the ratio's denominator collapses and it drifts negative even though predictions are accurate. The policy had already converged (~iter 150) while EV was still 0.85, so this never affected the result.",
+      "This artifact only. It WOULD be a real problem if vf_loss were also high/rising — that would mean the critic genuinely can't predict returns.",
+      "caveat"],
     ["entropy", "learner/policy1/entropy",
       "Randomness of the policy's action distribution.",
       "Tracks the explore→exploit transition: high = undecided/exploring, low = confident/committed.",
@@ -335,9 +337,10 @@ function build() {
     const h = document.createElement('div'); h.className = 'section-h'; h.textContent = title;
     app.appendChild(h);
     const grid = document.createElement('div'); grid.className = 'grid';
-    for (const [key, tag, what, why, look, verdict, watch] of panels) {
+    for (const [key, tag, what, why, look, verdict, watch, tone] of panels) {
       const values = DATA.series[key] || [];
       let lastVal = null; for (let i = values.length - 1; i >= 0; i--) { if (values[i] !== null) { lastVal = values[i]; break; } }
+      const vClass = tone === 'caveat' ? 'row verdict watch' : 'row verdict';
       const card = document.createElement('div'); card.className = 'card';
       card.innerHTML =
         '<div class="head"><span class="tag">' + tag + '</span>' +
@@ -347,7 +350,7 @@ function build() {
           '<div class="row"><span class="lab">Measures</span><span class="val">' + what + '</span></div>' +
           '<div class="row"><span class="lab">Why</span><span class="val">' + why + '</span></div>' +
           '<div class="row"><span class="lab">Look for</span><span class="val">' + look + '</span></div>' +
-          '<div class="row verdict"><span class="lab">This run</span><span class="val">' + verdict + '</span></div>' +
+          '<div class="' + vClass + '"><span class="lab">This run</span><span class="val">' + verdict + '</span></div>' +
           '<div class="row watch"><span class="lab">Watch</span><span class="val">' + watch + '</span></div>' +
         '</div>';
       grid.appendChild(card);
