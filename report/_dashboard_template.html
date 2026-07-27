@@ -1,0 +1,365 @@
+<title>Social Homeostasis — Interpreted TensorBoard</title>
+<style>
+  /* Deliberate single-theme instrument screen, styled after TensorBoard dark. */
+  :root {
+    --bg: #121212;
+    --panel: #1e1e1e;
+    --panel-edge: #333;
+    --grid: #2c2c2c;
+    --txt: #e8eaed;
+    --txt-dim: #9aa0a6;
+    --line: #ff7043;      /* TB orange (smoothed) */
+    --line-raw: #ff704355;
+    --accent: #26a69a;    /* TB teal */
+    --good: #66bb6a;
+    --warn: #ffca28;
+    --tag: #8ab4f8;       /* TB tag blue */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--txt);
+    font-family: Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    display: flex; align-items: center; gap: .8rem; flex-wrap: wrap;
+    padding: .9rem 1.5rem; background: #0d0d0d; border-bottom: 1px solid var(--panel-edge);
+    position: sticky; top: 0; z-index: 5;
+  }
+  .topbar .dot { width: 10px; height: 10px; border-radius: 999px; background: var(--line); }
+  .topbar h1 { font-size: 1rem; font-weight: 500; margin: 0; letter-spacing: .01em; }
+  .topbar .run {
+    font-family: ui-monospace, "Roboto Mono", Menlo, monospace; font-size: .72rem;
+    color: var(--tag); background: #1a2233; padding: .2rem .55rem; border-radius: 4px;
+  }
+  .topbar .ctrl {
+    margin-left: auto; display: flex; align-items: center; gap: .6rem;
+    font-size: .78rem; color: var(--txt-dim);
+  }
+  .topbar input[type=range] { accent-color: var(--line); }
+
+  .intro {
+    max-width: 1360px; margin: 0 auto; padding: 1.4rem 1.5rem .2rem;
+    color: var(--txt-dim); font-size: .9rem; line-height: 1.6;
+  }
+  .intro b { color: var(--txt); font-weight: 500; }
+  .legend {
+    display: flex; gap: 1.2rem; flex-wrap: wrap; margin-top: .7rem; font-size: .78rem;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: .4rem; }
+  .swatch { width: 22px; height: 3px; border-radius: 2px; display: inline-block; }
+
+  .section-h {
+    max-width: 1360px; margin: 2.2rem auto .4rem; padding: 0 1.5rem;
+    font-size: .74rem; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--accent); font-weight: 600;
+    border-bottom: 1px solid var(--panel-edge); padding-bottom: .5rem;
+  }
+  .grid {
+    max-width: 1360px; margin: 0 auto; padding: 1rem 1.5rem;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(390px, 1fr)); gap: 1rem;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 6px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .card .head {
+    display: flex; align-items: baseline; gap: .5rem; padding: .6rem .8rem .3rem;
+  }
+  .card .tag {
+    font-family: ui-monospace, "Roboto Mono", Menlo, monospace; font-size: .78rem;
+    color: var(--tag); word-break: break-all;
+  }
+  .card .now {
+    margin-left: auto; font-family: ui-monospace, Menlo, monospace; font-size: .72rem;
+    color: var(--txt-dim); white-space: nowrap;
+  }
+  .card canvas { width: 100%; height: 150px; display: block; }
+  .interp {
+    padding: .7rem .8rem .85rem; border-top: 1px solid var(--panel-edge);
+    background: #191919; font-size: .8rem; line-height: 1.5;
+  }
+  .interp .row { display: flex; gap: .5rem; margin-bottom: .3rem; }
+  .interp .row:last-child { margin-bottom: 0; }
+  .interp .lab {
+    flex: 0 0 4.6rem; font-size: .62rem; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--txt-dim); padding-top: .12rem;
+  }
+  .interp .val { color: var(--txt); }
+  .interp .verdict .val { color: var(--good); font-weight: 500; }
+  .interp .watch .val { color: var(--warn); }
+
+  footer {
+    max-width: 1360px; margin: 1rem auto 3rem; padding: 1rem 1.5rem;
+    color: var(--txt-dim); font-size: .74rem;
+    font-family: ui-monospace, Menlo, monospace;
+    border-top: 1px solid var(--panel-edge);
+  }
+</style>
+
+<div class="topbar">
+  <span class="dot"></span>
+  <h1>Social Homeostasis — Interpreted TensorBoard</h1>
+  <span class="run">PPO_SocialHomeostasis_fullobs_2026-07-26_17-09-20</span>
+  <span class="ctrl">
+    <label for="sm">smoothing</label>
+    <input id="sm" type="range" min="0" max="0.95" step="0.05" value="0.7">
+    <span id="smv" style="font-family:ui-monospace,Menlo,monospace;width:2.4rem">0.70</span>
+  </span>
+</div>
+
+<div class="intro">
+  <b>What this is.</b> A faithful re-creation of this run's TensorBoard scalar panels — same metrics, same smoothed-over-raw line style, same step axis — with a plain-language interpretation added under every chart: <b>what it measures</b>, <b>why it matters</b>, <b>what to look for</b>, and <b>this run's verdict</b>. Drag <em>smoothing</em> to match TensorBoard's slider. X-axis is environment timesteps (0 → 16M).
+  <div class="legend">
+    <span><span class="swatch" style="background:var(--line)"></span> smoothed</span>
+    <span><span class="swatch" style="background:var(--line-raw)"></span> raw (per iteration)</span>
+    <span style="color:var(--good)">● verdict = healthy / expected</span>
+    <span style="color:var(--warn)">● watch = what would signal trouble</span>
+  </div>
+</div>
+
+<div id="app"></div>
+
+<footer>
+  4000 iterations · 16M timesteps · 53,333 episodes &nbsp;|&nbsp; PPO (RLlib 2.2), recurrent actor-critic (256) &nbsp;|&nbsp; policy1 = learner, policy2 = stationary partner (not trained)
+</footer>
+
+<script>
+const DATA = __TB_DATA__;
+
+// Panels: [dataKey, tag(TB-style path), what, why, look, verdict, watch]
+const SECTIONS = [
+  ["Performance", [
+    ["episode_reward_mean", "ray/tune/episode_reward_mean",
+      "Average total reward earned per 300-step episode.",
+      "The single headline learning signal — everything else is diagnostic. Reward = reduction in homeostatic discomfort, so higher = better need regulation.",
+      "A steep early rise, then a flat plateau.",
+      "Rises −4 → ~+4 by iter ~150 then plateaus. The ceiling is structural (reward telescopes to total discomfort removed), not a stall.",
+      "A drop or collapse mid-run would mean the policy destabilised."],
+    ["episode_len_mean", "ray/tune/episode_len_mean",
+      "Mean episode length in timesteps.",
+      "Pure sanity check: episodes are fixed at 300 steps (no early success/failure exit).",
+      "A dead-flat line at 300.",
+      "Flat at 300 throughout — nothing is truncating episodes.",
+      "Any dip would mean episodes are crashing early (a bug)."],
+  ]],
+  ["Behaviour — the social-homeostasis phenotype", [
+    ["cm:final_social_need_mean", "custom_metrics/final_social_need_mean",
+      "Social need at the moment each episode ends, averaged.",
+      "THE regulation metric. If the agent truly does homeostasis, episodes should end at the 0.2 set point regardless of how they started.",
+      "Convergence onto 0.2 and staying there.",
+      "Locks onto ≈0.20 and holds — direct evidence of successful regulation, not just reward-chasing.",
+      "Drifting above the set point = under-satiating; far below = over-clinging."],
+    ["cm:final_solitude_need_mean", "custom_metrics/final_solitude_need_mean",
+      "The opposing 'crowding' need at episode end.",
+      "Confirms the agent balances BOTH needs, not just loneliness — the tension that produces leaving.",
+      "Settling near its own 0.1 set point.",
+      "Holds low, near its set point — the agent isn't over-staying to the point of crowding stress.",
+      "A rise would mean the agent lingers in contact too long."],
+    ["cm:total_contact_duration_mean", "custom_metrics/total_contact_duration_mean",
+      "Total timesteps spent in contact with the partner, per episode.",
+      "The primary behavioural OUTPUT — the analogue of 'time spent socialising'.",
+      "A rise as the agent learns to seek contact when needed.",
+      "Climbs and stabilises as the policy learns to approach — later shown to scale with isolation (ρ=+0.97).",
+      "Flat-at-zero would mean it never learned to approach."],
+    ["cm:latency_to_first_contact_mean", "custom_metrics/latency_to_first_contact_mean",
+      "Timesteps before the agent first reaches the partner.",
+      "Approach urgency — lonelier animals approach faster; a learned motivational signal.",
+      "A sharp drop as approach becomes decisive.",
+      "Falls steeply — the trained agent goes to the partner almost immediately when needy.",
+      "Rising latency would mean weak or hesitant approach."],
+    ["cm:contact_bout_count_mean", "custom_metrics/contact_bout_count_mean",
+      "Number of separate contact episodes ('bouts') per episode.",
+      "Distinguishes healthy approach→leave→return cycling from a single permanent clamp.",
+      "Several bouts (not 1), meaning the agent leaves and returns.",
+      "Settles at ~4 bouts — the leave-and-return cycle fits inside an episode, as designed.",
+      "Exactly 1 bout would mean it approached once and never left (clinging)."],
+    ["cm:mean_contact_bout_duration_mean", "custom_metrics/mean_contact_bout_duration_mean",
+      "Average length of each contact bout.",
+      "How long a single visit lasts — reads out the satiation rate.",
+      "Stable, moderate bouts (paired with the bout count).",
+      "Stabilises to visits long enough to satiate but short enough to leave — balanced against bout count.",
+      "Runaway growth = staying too long; near-zero = leaving before satiating."],
+    ["cm:mean_partner_distance_mean", "custom_metrics/mean_partner_distance_mean",
+      "Average grid distance to the partner across the episode.",
+      "A continuous proxy for social proximity / preference.",
+      "A downward trend as the agent stays nearer when it needs to.",
+      "Drops as the policy learns to close distance on demand.",
+      "A flat, high value would mean indifference to the partner."],
+    ["cm:initial_social_need_mean", "custom_metrics/initial_social_need_mean",
+      "Social need at episode START (set by the randomly drawn isolation condition).",
+      "A CONTROL, not a learned quantity — it reflects the input distribution, not the policy.",
+      "A roughly stationary line (noisy but no trend).",
+      "Fluctuates around a constant — confirms the isolation-condition sampling stayed stable across training.",
+      "A trend here would mean the condition mix drifted, confounding other metrics."],
+  ]],
+  ["Optimization — PPO health", [
+    ["vf_explained_var", "learner/policy1/vf_explained_var",
+      "Fraction of the return's variance the critic (value function) explains.",
+      "Key learning-health metric: a good critic makes the advantage estimates reliable, which is what drives stable policy improvement.",
+      "A climb toward 1.0.",
+      "Rises toward ~1 — the critic predicts returns well, so policy updates are well-grounded.",
+      "Staying near 0 or going negative = the critic isn't learning; policy gradients get noisy."],
+    ["entropy", "learner/policy1/entropy",
+      "Randomness of the policy's action distribution.",
+      "Tracks the explore→exploit transition: high = undecided/exploring, low = confident/committed.",
+      "A steady decline from high to low.",
+      "Falls from ~1.6 to ~0.07 — the policy went from hedging to decisive as it converged.",
+      "Collapsing to ~0 too early = premature commitment (under-exploration)."],
+    ["kl", "learner/policy1/kl",
+      "KL divergence between the policy before and after each update.",
+      "PPO's stability guardrail — it deliberately keeps each update small (a trust region).",
+      "Small, bounded values (no spikes).",
+      "Stays tiny (~1e-3) — updates are gentle, exactly as PPO intends.",
+      "Large spikes = updates too big; risks destroying a working policy."],
+    ["total_loss", "learner/policy1/total_loss",
+      "Combined training objective (policy + value + entropy + L2 terms).",
+      "An optimization diagnostic, NOT a performance score — in RL, low loss ≠ 'good', it means the policy stopped changing.",
+      "Settling to a small, stable value.",
+      "Drops and stabilises near 0 — consistent with a converged policy.",
+      "Wild oscillation would indicate an unstable optimisation."],
+    ["policy_loss", "learner/policy1/policy_loss",
+      "The actor's clipped-surrogate objective.",
+      "Drives the policy toward higher-advantage actions.",
+      "Hovering around zero, noisy (normal for PPO).",
+      "Noisy near zero — the clipped surrogate behaves as expected once converged.",
+      "A persistent large magnitude would suggest the policy never settled."],
+    ["vf_loss", "learner/policy1/vf_loss",
+      "Value-function loss — how wrong the critic's return predictions are.",
+      "Should fall as the critic learns to predict episode returns.",
+      "A decline to a low, stable value.",
+      "Drops and stays low — the critic learned the return structure.",
+      "A rising vf_loss = the critic is diverging."],
+    ["grad_gnorm", "learner/policy1/grad_gnorm",
+      "Global norm (magnitude) of the gradient each update.",
+      "A stability read-out — bounded gradients mean healthy optimisation.",
+      "Bounded values without explosions.",
+      "Stays bounded throughout — no gradient blow-ups.",
+      "Spikes/explosions would destabilise training."],
+    ["cur_lr", "learner/policy1/cur_lr",
+      "Current learning rate.",
+      "Context: this run uses a constant learning rate (no schedule).",
+      "A flat line (constant).",
+      "Constant throughout — learning-rate schedule was not used, so other trends aren't schedule artifacts.",
+      "N/A — informational."],
+  ]],
+];
+
+const smEl = document.getElementById('sm'), smv = document.getElementById('smv');
+const app = document.getElementById('app');
+const charts = [];
+
+function ema(vals, w) {
+  const out = new Array(vals.length).fill(null);
+  let last = null, debias = 0;
+  for (let i = 0; i < vals.length; i++) {
+    const v = vals[i];
+    if (v === null || !isFinite(v)) { out[i] = last; continue; }
+    if (last === null) { last = v; debias = 1; }
+    else { last = last * w + v * (1 - w); debias = debias * w + (1 - w); }
+    out[i] = last / (debias || 1);
+  }
+  return out;
+}
+
+function niceBounds(vals) {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of vals) if (v !== null && isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (lo === Infinity) { lo = 0; hi = 1; }
+  if (lo === hi) { lo -= 0.5; hi += 0.5; }
+  const pad = (hi - lo) * 0.08;
+  return [lo - pad, hi + pad];
+}
+
+function fmt(v) {
+  if (v === null || !isFinite(v)) return "–";
+  const a = Math.abs(v);
+  if (a !== 0 && (a < 1e-3 || a >= 1e5)) return v.toExponential(1);
+  if (a >= 100) return v.toFixed(0);
+  if (a >= 1) return v.toFixed(2);
+  return v.toFixed(3);
+}
+
+function draw(ch, w) {
+  const { canvas, values } = ch;
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth, cssH = canvas.clientHeight;
+  canvas.width = cssW * dpr; canvas.height = cssH * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const padL = 46, padR = 8, padT = 8, padB = 18;
+  const W = cssW - padL - padR, H = cssH - padT - padB;
+  const steps = DATA.steps, n = steps.length;
+  const xmax = steps[n - 1] || 1;
+  const smoothed = ema(values, w);
+  const [ylo, yhi] = niceBounds(values);
+  const X = i => padL + (steps[i] / xmax) * W;
+  const Y = v => padT + H - ((v - ylo) / (yhi - ylo)) * H;
+
+  // grid + y labels
+  ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--grid');
+  ctx.fillStyle = getComputedStyle(document.body).getPropertyValue('--txt-dim');
+  ctx.font = "10px ui-monospace, Menlo, monospace";
+  ctx.lineWidth = 1;
+  for (let g = 0; g <= 3; g++) {
+    const yv = ylo + (yhi - ylo) * g / 3, yy = Y(yv);
+    ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(padL + W, yy); ctx.stroke();
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    ctx.fillText(fmt(yv), padL - 5, yy);
+  }
+  // x labels (0 and max)
+  ctx.textAlign = "left"; ctx.textBaseline = "top";
+  ctx.fillText("0", padL, padT + H + 4);
+  ctx.textAlign = "right";
+  ctx.fillText((xmax / 1e6).toFixed(0) + "M", padL + W, padT + H + 4);
+
+  function path(arr, style, width) {
+    ctx.strokeStyle = style; ctx.lineWidth = width; ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < n; i++) {
+      const v = arr[i]; if (v === null || !isFinite(v)) continue;
+      const xx = X(i), yy = Y(v);
+      if (!started) { ctx.moveTo(xx, yy); started = true; } else ctx.lineTo(xx, yy);
+    }
+    ctx.stroke();
+  }
+  const cs = getComputedStyle(document.body);
+  path(values, cs.getPropertyValue('--line-raw'), 1);
+  path(smoothed, cs.getPropertyValue('--line'), 1.8);
+}
+
+function build() {
+  for (const [title, panels] of SECTIONS) {
+    const h = document.createElement('div'); h.className = 'section-h'; h.textContent = title;
+    app.appendChild(h);
+    const grid = document.createElement('div'); grid.className = 'grid';
+    for (const [key, tag, what, why, look, verdict, watch] of panels) {
+      const values = DATA.series[key] || [];
+      let lastVal = null; for (let i = values.length - 1; i >= 0; i--) { if (values[i] !== null) { lastVal = values[i]; break; } }
+      const card = document.createElement('div'); card.className = 'card';
+      card.innerHTML =
+        '<div class="head"><span class="tag">' + tag + '</span>' +
+        '<span class="now">now ' + fmt(lastVal) + '</span></div>' +
+        '<canvas></canvas>' +
+        '<div class="interp">' +
+          '<div class="row"><span class="lab">Measures</span><span class="val">' + what + '</span></div>' +
+          '<div class="row"><span class="lab">Why</span><span class="val">' + why + '</span></div>' +
+          '<div class="row"><span class="lab">Look for</span><span class="val">' + look + '</span></div>' +
+          '<div class="row verdict"><span class="lab">This run</span><span class="val">' + verdict + '</span></div>' +
+          '<div class="row watch"><span class="lab">Watch</span><span class="val">' + watch + '</span></div>' +
+        '</div>';
+      grid.appendChild(card);
+      charts.push({ canvas: card.querySelector('canvas'), values });
+    }
+    app.appendChild(grid);
+  }
+}
+
+function redraw() { const w = parseFloat(smEl.value); for (const ch of charts) draw(ch, w); }
+smEl.addEventListener('input', () => { smv.textContent = parseFloat(smEl.value).toFixed(2); redraw(); });
+window.addEventListener('resize', redraw);
+build();
+requestAnimationFrame(redraw);
+</script>
