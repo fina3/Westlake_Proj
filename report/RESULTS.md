@@ -1,5 +1,12 @@
 # Social Homeostasis — Run Results
 
+> **Superseded environment.** This run predates the solitude fix of 2026-07-28. Its
+> solitude need decayed by a flat decrement, which admits no interior equilibrium, so
+> the need sat on its floor for all 4000 iterations and contributed no reward gradient
+> — the behavioural results below are driven by the social drive alone. The exact code
+> and config are preserved at git tag `run/social_homeostasis_20260726`; the current
+> environment is not the one these numbers came from, so do not compare directly.
+
 - Run: `social_homeostasis_20260726 / PPO_2026-07-26_17-09-20`
 - Iterations: 4000 / 4000  (16,000,000 timesteps)
 - Final episode_reward_mean: +4.391 (peak +5.185 @ iter 688)

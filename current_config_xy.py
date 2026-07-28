@@ -35,8 +35,30 @@ HOMEOSTASIS_CONFIG = {
     "solitude_need_min": 0.0,
     "solitude_need_max": 1.0,
     "solitude_set_point": 0.1,
-    "solitude_build_rate": 0.002,
-    "solitude_recovery_rate": 0.002,
+    # Decay is a FRACTION of the remaining need per isolated step, not an
+    # absolute decrement, so solitude has a stable fixed point at contact
+    # fraction f:  N*_sol = f*build / ((1-f)*decay).  A flat decrement leaves
+    # the drift independent of N, admits no fixed point at any rate pair, and
+    # pinned this need to its floor for the whole 2026-07-26 run.
+    #
+    # Chosen by report/sweep_solitude.py over 188 combinations of both forms.
+    # Best time-in-band achievable was 31% with a flat decrement and 78% with
+    # proportional decay, which is the measurement that settles the form.
+    #
+    # These are not the band-maximising rates. That was build=0.003/decay=0.006
+    # at 78%, but its solitude term contributes only 0.002 of reward per step
+    # against a movement cost of 0.01 - it would ace the metric while leaving
+    # the need all but invisible to the agent, which is the failure this whole
+    # change exists to fix. 0.006/0.015 gives up 11 points of band (67%) to buy
+    # a per-step contribution of 0.0092, on par with the movement cost, and
+    # raises the set point through which solitude crosses during a bout to 65%
+    # of bouts. Peak solitude in the 5-day condition is 0.41, i.e. an error of
+    # 0.096 against the social drive's initial 0.46 - present as an opposing
+    # drive without overwhelming the drive that already works.
+    #
+    # tau = 1/((1-f_ss)*decay) = 77 steps, well inside a 300 step episode.
+    "solitude_build_rate": 0.006,
+    "solitude_decay_rate": 0.015,
     "social_error_weight": 1.0,
     "solitude_error_weight": 1.0,
     "homeostatic_reward_scale": 20.0,

@@ -6,6 +6,8 @@ solitude_need behaves for the current params vs candidate fixes. No training.
 
     conda activate marl && python report/probe_solitude.py
 """
+import types
+
 import numpy as np
 from current_config_xy import HOMEOSTASIS_CONFIG, SOCIAL_EPISODE_LENGTH
 from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
@@ -15,7 +17,16 @@ from check_homeostasis_dynamics import approach_and_leave, force_condition, STAY
 
 SP = 0.1  # solitude set point
 
-def run(env, init, build):
+# The functional form of the isolation update is the axis that matters: only the
+# proportional one makes the drift depend on N, which is what gives the need a
+# fixed point to sit at. Patched onto the instance so the env itself carries no
+# dead branch.
+FORMS = {
+    "const": lambda env, need: need - env.solitude_decay_rate,
+    "prop": lambda env, need: need - env.solitude_decay_rate * need,
+}
+
+def run(env, init, build, decay=None, form="prop"):
     """One episode per isolation condition; return per-condition solitude stats."""
     out = []
     for cond in ISOLATION_CONDITIONS:
@@ -24,6 +35,9 @@ def run(env, init, build):
         env.agent1_pos = [0, 0]
         env.solitude_need = float(init)
         env.solitude_build_rate = build
+        if decay is not None:
+            env.solitude_decay_rate = decay
+        env.recover_solitude_need = types.MethodType(FORMS[form], env)
         traj = []
         while True:
             a = approach_and_leave(env)
@@ -46,10 +60,13 @@ if __name__ == "__main__":
     cfg = {"height": 8, "width": 8, "ts": SOCIAL_EPISODE_LENGTH}
     cfg.update(HOMEOSTASIS_CONFIG)
     env = SocialHomeostasis_fullobs(config=cfg)
-    print(f"solitude set point = {SP} | recovery rate = {env.solitude_recovery_rate} "
-          f"| episode = {SOCIAL_EPISODE_LENGTH} steps")
-    print("target: solitude should spend most of the episode NEAR 0.1 (high '% near 0.1').")
+    print(f"solitude set point = {SP} | episode = {SOCIAL_EPISODE_LENGTH} steps")
+    print("target: solitude should spend most of the episode NEAR 0.1 (high '% near 0.1'),")
+    print("        starting from 0.0 as reset_homeostatic_state actually gives it.")
 
-    show("BEFORE  (init=0.0,  build=0.002)  — current model", run(env, 0.0, 0.002))
-    show("FIX-a   (init=0.1,  build=0.005)",                  run(env, 0.1, 0.005))
-    show("FIX-b   (init=0.1,  build=0.010)",                  run(env, 0.1, 0.010))
+    show("BEFORE  flat decrement, build=0.002, decay=0.002  (the 2026-07-26 run)",
+         run(env, 0.0, 0.002, 0.002, "const"))
+    show("BEFORE  flat decrement, build=0.010, decay=0.002  (raising build alone)",
+         run(env, 0.0, 0.010, 0.002, "const"))
+    show("AFTER   proportional decay, build=0.006, decay=0.015  <- shipped rates",
+         run(env, 0.0, 0.006, 0.015, "prop"))

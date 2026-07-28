@@ -172,8 +172,31 @@ def main():
     print(f"social set point    : {env.social_set_point}")
     print(f"satiation rate      : {env.social_satiation_rate} per contact step")
     print(f"build rate          : {env.social_build_rate} per isolated step")
+    print(f"solitude set point  : {env.solitude_set_point}")
+    print(f"solitude build rate : {env.solitude_build_rate} per contact step")
+    print(f"solitude decay rate : {env.solitude_decay_rate} "
+          f"(fraction of the need per isolated step)")
     print(f"reward scale        : {env.homeostatic_reward_scale}")
     print(f"movement cost       : {env.movement_cost}")
+
+    # Both needs are dN/dt = -k(N - target), so each has a fixed point at
+    # contact fraction f. Social regulation pins f, and the solitude rates have
+    # to place its fixed point on its own set point at that same f. Printing
+    # both is the check that was missing when solitude spent an entire 16M step
+    # run stuck on its floor.
+    headroom = env.social_build_rate * (env.social_need_max - env.social_set_point)
+    f_ss = headroom / (env.social_satiation_rate + headroom)
+    solitude_star = (f_ss * env.solitude_build_rate) / (
+        (1 - f_ss) * env.solitude_decay_rate
+    )
+    print()
+    print(f"steady-state contact fraction implied by the social rates : {f_ss:.3f}")
+    print(f"solitude fixed point at that fraction                     : "
+          f"{solitude_star:.3f}  (set point {env.solitude_set_point})")
+    if not 0.5 * env.solitude_set_point <= solitude_star <= 2.0 * env.solitude_set_point:
+        print("  WARNING: solitude settles far from its set point at the contact")
+        print("           fraction the social drive demands. Retune "
+              "solitude_build_rate / solitude_decay_rate.")
 
     for policy_name, policy in POLICIES.items():
         print()
@@ -214,16 +237,41 @@ def main():
                 f"{m['final_social_need']:>8.3f} "
                 f"{sum(rewards):>8.2f}"
             )
-            traces.append((condition, list(env.social_need_history), rewards))
+            traces.append(
+                (
+                    condition,
+                    list(env.social_need_history),
+                    list(env.solitude_need_history),
+                    rewards,
+                )
+            )
 
         print()
         print("social need over the episode (space = 0.0, @ = 1.0):")
-        for condition, history, _ in traces:
+        for condition, history, _, _ in traces:
             print(f"  {condition}d |{sparkline(history)}|")
 
         print()
+        print("solitude need over the episode (same scale):")
+        for condition, _, history, _ in traces:
+            arr = np.asarray(history)
+            print(
+                f"  {condition}d |{sparkline(history)}|  "
+                f"min {arr.min():.3f}  mean {arr.mean():.3f}  max {arr.max():.3f}"
+            )
+        floored = [
+            condition
+            for condition, _, history, _ in traces
+            if np.mean(np.asarray(history) <= env.solitude_need_min) > 0.5
+        ]
+        if floored:
+            print(f"  WARNING: solitude sat on its floor for most of the episode in "
+                  f"{floored} - it has no fixed point to settle at and will "
+                  f"contribute no reward gradient.")
+
+        print()
         print("per-step reward magnitude:")
-        for condition, _, rewards in traces:
+        for condition, _, _, rewards in traces:
             arr = np.asarray(rewards)
             print(
                 f"  {condition}d  min {arr.min():+.4f}  max {arr.max():+.4f}  "
