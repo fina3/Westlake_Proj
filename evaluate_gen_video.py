@@ -11,6 +11,7 @@ from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     MultiAgentSing_noobs,
     SocialHomeostasis_fullobs,
 )
+from check_homeostasis_dynamics import force_condition
 import imageio
 import numpy as np
 
@@ -62,6 +63,20 @@ def get_args():
         "--results_dir",
         type=str,
         default="./videos",
+    )
+    parser.add_argument(
+        "--isolation",
+        type=int,
+        choices=[0, 1, 3, 5],
+        default=None,
+        help="pin the episode to one isolation condition (social task only); "
+        "default is the random per-episode draw",
+    )
+    parser.add_argument(
+        "--fps",
+        type=int,
+        default=15,
+        help="frames per second of the output video; one frame per env step",
     )
     parser.add_argument(
         "--l2_curr", type=float, default=0.01, help="L2-reg on recurrence"
@@ -153,6 +168,16 @@ if __name__ == "__main__":
     # run episodes
     # env.timestep_limit = 200
     obs = env.reset()
+    if args.isolation is not None:
+        # reset() draws isolation_duration at random, so the condition has to be
+        # pinned afterwards - and the observation refreshed, or the policy would
+        # act on the discarded draw for its first step.
+        force_condition(env, args.isolation)
+        obs = env._get_obs()
+        print(
+            f"pinned isolation_duration={env.isolation_duration}d, "
+            f"initial social_need={env.social_need:.3f}"
+        )
     state1 = [np.zeros(256, np.float32) for _ in range(2)]
     state2 = [np.zeros(256, np.float32) for _ in range(2)]
 
@@ -168,7 +193,11 @@ if __name__ == "__main__":
         env.render_image()
         if dones["agent1"]:
             break
+    stem = os.path.basename(os.path.normpath(args.checkpoint_dir))
+    if args.isolation is not None:
+        stem += f"_iso{args.isolation}"
     save_video(
         env.image_list,
-        output_path=f"{args.results_dir}/{os.path.basename(os.path.normpath(args.checkpoint_dir))}.mp4",
+        output_path=f"{args.results_dir}/{stem}.mp4",
+        fps=args.fps,
     )
