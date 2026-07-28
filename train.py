@@ -80,6 +80,16 @@ def get_args():
     parser.add_argument(
         "--train_iter", type=int, default=4000, help="number of training iterations"
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="RNG seed. Omit and one is drawn from system entropy, printed, and "
+        "saved into the trial's params.json - so runs still differ from each "
+        "other but any of them can be reproduced exactly by passing its seed "
+        "back in. Never left unset: the 2026-07-26 run had seed=None and is "
+        "gone for good.",
+    )
     parser.add_argument("--checkpoint_frequency", type=int, default=10)
     parser.add_argument("--resume", default=False)
 

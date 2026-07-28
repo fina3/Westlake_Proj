@@ -5,6 +5,8 @@ from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     MultiAgentSing_noobs,
     SocialHomeostasis_fullobs,
 )
+import secrets
+
 from ray.rllib.models import ModelCatalog
 from ray.rllib.agents.ppo import PPOTorchPolicy
 from Customcallback import CustomCallbacks, SocialCallbacks
@@ -66,6 +68,22 @@ HOMEOSTASIS_CONFIG = {
 }
 
 
+def resolve_seed(args):
+    """Every run gets a seed, and it is always recorded.
+
+    A seed left at None is not reproducible even from identical code: the
+    weights, the episode sampling and the per-episode isolation draw all differ
+    on every run, so a rerun produces a similar story with entirely different
+    numbers. Drawing one here and letting RLlib write it into the trial's
+    params.json means runs still vary from one another while any single run can
+    be recovered exactly by passing its seed back in with --seed.
+    """
+    seed = getattr(args, "seed", None)
+    if seed is None:
+        seed = secrets.randbelow(2**31 - 1)
+    return int(seed)
+
+
 def get_config(args):
     env_config = {
         "height": 8,
@@ -107,9 +125,12 @@ def get_config(args):
         id = agent_id[-1]
         return f"policy{id}"
 
+    seed = resolve_seed(args)
+
     config = {
         "env": env_class,
         "env_config": env_config,
+        "seed": seed,
         "num_workers": 0,
         "exploration_config": {
             "type": "Curiosity",  # <- Use the Curiosity module for exploring.
@@ -173,6 +194,7 @@ def get_config(args):
     )
 
     print()
+    print(f"seed = {seed}   (reproduce this exact run with --seed {seed})")
     print(f"agent1 is now mapped to {policy_mapping_fn('agent1')}")
     print(f"agent2 is now mapped to {policy_mapping_fn('agent2')}")
     return config, env_config
