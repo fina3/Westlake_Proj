@@ -181,7 +181,6 @@ def save_social_activations(agent, env, ts, n_episode, save_path):
             data["distance"].append(float(obs["agent1"]["distance"][0]))
             data["in_contact"].append(int(obs["agent1"]["in_contact"]))
             data["social_need"].append(float(obs["agent1"]["social_need"][0]))
-            data["solitude_need"].append(float(obs["agent1"]["solitude_need"][0]))
             data["contact_duration"].append(
                 float(obs["agent1"]["contact_duration"][0])
             )

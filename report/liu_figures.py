@@ -14,7 +14,7 @@ Figures are written twice: as PNGs for slides, and as TensorBoard image
 summaries under --logdir so they sit alongside the training curves.
 
     conda activate marl
-    python report/liu_figures.py --checkpoint_dir results/social_homeostasis_solitude_fix
+    python report/liu_figures.py --checkpoint_dir results/seeds_nosolitude/seed_101
 
 Conventions that the panels depend on, stated once here:
   * Contact is exact cell co-occupancy (env.detect_contact), so "distance 0"
@@ -157,7 +157,6 @@ CACHE_NAME = "rollouts.npz"
 CACHED_INFO_KEYS = (
     "initial_social_need",
     "final_social_need",
-    "final_solitude_need",
     "total_contact_duration",
     "contact_bout_count",
 )
@@ -222,7 +221,6 @@ def run_episode(env, agent, isolation_duration):
         "contact": np.asarray(env.contact_history, dtype=int),
         "distance": np.asarray(env.distance_history, dtype=float),
         "social_need": np.asarray(env.social_need_history, dtype=float),
-        "solitude_need": np.asarray(env.solitude_need_history, dtype=float),
         "info": dict(info["agent1"]),
     }
 
@@ -254,7 +252,6 @@ def episode_stats(ep, episode_length):
         "made_contact": made_contact,
         "initial_social_need": float(ep["info"]["initial_social_need"]),
         "final_social_need": float(ep["info"]["final_social_need"]),
-        "final_solitude_need": float(ep["info"]["final_solitude_need"]),
     }
 
 

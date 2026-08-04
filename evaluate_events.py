@@ -340,7 +340,6 @@ def run_social_simulation(env, model):
         # Step-by-step trajectories.
         "contact_times": contact_times,
         "social_need": list(env.social_need_history),
-        "solitude_need": list(env.solitude_need_history),
         "distance": list(env.distance_history),
         "contact": list(env.contact_history),
         "actions": actions1,
@@ -379,7 +378,7 @@ def roll_out_social_events(checkpoint_dir, env, step, config, save_path, n_episo
         "mean_partner_distance",
         "reward",
     ]
-    trajectory_keys = ["social_need", "solitude_need", "distance", "contact"]
+    trajectory_keys = ["social_need", "distance", "contact"]
 
     results = {k: [[] for _ in checkpoint_idx] for k in scalar_keys + trajectory_keys}
 

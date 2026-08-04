@@ -186,64 +186,24 @@ def test_separation_increases_social_need():
     assert after > before
 
 
-def test_contact_increases_solitude_need():
-    env = make_env()
-    place_agent_in_contact(env)
-    env.solitude_need = 0.0
-
-    before = env.solitude_need
-    env.update_homeostatic_state()
-    after = env.solitude_need
-
-    assert after > before
-
-
-def test_separation_reduces_solitude_need():
-    env = make_env()
-    place_agent_far_from_partner(env)
-    env.solitude_need = 0.5
-
-    before = env.solitude_need
-    env.update_homeostatic_state()
-    after = env.solitude_need
-
-    assert after < before
-
-
-def test_solitude_recovery_is_proportional_to_need():
-    """The decrement must scale with the need, not be a flat step.
-
-    A flat decrement leaves the drift independent of N, which is exactly what
-    denied this need a fixed point. Asserting direction alone (as the two tests
-    above do) cannot tell the two forms apart.
-    """
-    env = make_env()
-
-    big = 0.5 - env.recover_solitude_need(0.5)
-    small = 0.05 - env.recover_solitude_need(0.05)
-
-    assert big == pytest.approx(10.0 * small, rel=1e-6)
-
-
 # --------------------------------------------------------------------- #
 # fixed points                                                          #
 # --------------------------------------------------------------------- #
 #
-# The properties below are the ones whose absence went undetected for 16M
-# timesteps. Direction and bound tests all pass for a need that has no interior
-# equilibrium and is running to a wall, so they cannot catch it. Convergence to
-# a predicted level *from both sides* can.
+# Direction and bound tests all pass for a need that has no interior
+# equilibrium and is simply running to a wall, so they cannot establish that
+# regulation is possible at all. Convergence to a predicted level *from both
+# sides* can. With the solitude need gone this is the single property the whole
+# environment rests on: it is what pins the duty cycle.
 
 
-def run_fixed_duty_cycle(env, social_start, solitude_start, contact=1, isolated=7,
-                         cycles=2000):
+def run_fixed_duty_cycle(env, social_start, contact=1, isolated=7, cycles=2000):
     """Drive a deterministic duty cycle f = contact / (contact + isolated).
 
-    Returns the needs after the final isolated block, i.e. always sampled at the
+    Returns the need after the final isolated block, i.e. always sampled at the
     same phase of the cycle so two runs are directly comparable.
     """
     env.social_need = float(social_start)
-    env.solitude_need = float(solitude_start)
     for _ in range(cycles):
         for _ in range(contact):
             place_agent_in_contact(env)
@@ -251,47 +211,52 @@ def run_fixed_duty_cycle(env, social_start, solitude_start, contact=1, isolated=
         for _ in range(isolated):
             place_agent_far_from_partner(env)
             env.update_homeostatic_state()
-    return env.social_need, env.solitude_need
-
-
-def test_solitude_converges_to_predicted_equilibrium_under_fixed_duty_cycle():
-    env = make_env()
-    f = 1.0 / 8.0
-    predicted = (f * env.solitude_build_rate) / ((1 - f) * env.solitude_decay_rate)
-
-    _, from_below = run_fixed_duty_cycle(env, 0.5, 0.0)
-    _, from_above = run_fixed_duty_cycle(env, 0.5, 0.9)
-
-    # Converging from both sides is the assertion that proves a *stable*
-    # interior fixed point exists. Under a flat decrement both starts collapse
-    # onto the 0.0 floor instead, so they agree at a bound rather than at the
-    # predicted level - hence the bound checks as well.
-    assert from_below == pytest.approx(from_above, abs=1e-3)
-    assert from_below == pytest.approx(predicted, abs=0.02)
-    assert env.solitude_need_min < from_below < env.solitude_need_max
+    return env.social_need
 
 
 def test_social_converges_to_predicted_equilibrium_under_fixed_duty_cycle():
-    """The mirror of the test above. This one has always passed; it is here so
-    the two needs are held to the same standard and the asymmetry between them
-    cannot silently return."""
     env = make_env()
     f = 1.0 / 8.0
     predicted = 1 - (f * env.social_satiation_rate) / (
         (1 - f) * env.social_build_rate
     )
 
-    from_below, _ = run_fixed_duty_cycle(env, 0.0, 0.1)
-    from_above, _ = run_fixed_duty_cycle(env, 0.9, 0.1)
+    from_below = run_fixed_duty_cycle(env, 0.0)
+    from_above = run_fixed_duty_cycle(env, 0.9)
 
     assert from_below == pytest.approx(from_above, abs=1e-3)
     assert from_below == pytest.approx(predicted, abs=0.03)
     assert env.social_need_min < from_below < env.social_need_max
 
 
-def test_neither_need_is_pinned_under_the_target_policy():
-    """Regression guard on the observed failure: final_solitude_need_min was
-    exactly 0.00000 in all 4000 iterations of the 2026-07-26 run."""
+def test_set_point_implies_the_shipped_contact_fraction():
+    """Read the fixed point the other way: holding the need at its set point
+    demands one particular contact fraction, and with the solitude need removed
+    the social rates are the only thing that sets it.
+
+    N* = 1 - f*satiation/((1-f)*build) = set_point  =>  f = 0.138 as shipped.
+    Asserting it here keeps a rate change from silently moving the duty cycle
+    that every hazard panel is read against.
+    """
+    env = make_env()
+    headroom = env.social_build_rate * (env.social_need_max - env.social_set_point)
+    f_implied = headroom / (env.social_satiation_rate + headroom)
+
+    assert f_implied == pytest.approx(0.138, abs=0.001)
+
+    # 7/51 = 0.1373, the closest small-integer duty cycle to f_implied. Sampled
+    # at the end of the isolated block, so this sits at the top of the swing.
+    settled = run_fixed_duty_cycle(env, 0.0, contact=7, isolated=44, cycles=500)
+    assert settled == pytest.approx(env.social_set_point, abs=0.05)
+
+
+def test_social_need_is_not_pinned_under_the_target_policy():
+    """A need parked on a bound carries no gradient, whatever the rates say.
+
+    The fixed-point tests above use a stipulated duty cycle; this one uses the
+    target policy, so it catches the case where regulation is possible in
+    principle but the behaviour never visits the regulated regime.
+    """
     from check_homeostasis_dynamics import approach_and_leave, force_condition
 
     for condition in ISOLATION_CONDITIONS:
@@ -306,27 +271,8 @@ def test_neither_need_is_pinned_under_the_target_policy():
                 break
 
         social = env.social_need_history
-        solitude = env.solitude_need_history
         assert min(social) > env.social_need_min, f"social floored at {condition}d"
         assert max(social) < env.social_need_max, f"social ceilinged at {condition}d"
-        assert max(solitude) < env.solitude_need_max, f"solitude ceilinged at {condition}d"
-
-        # Solitude starts at 0.0 and can only build from contact, so it sits on
-        # the floor until the first bout. That wait is legitimate and long in
-        # the 0-day condition, whose social need starts below its set point:
-        # the policy is correctly keeping the agent away, and there is nothing
-        # for solitude to do until it returns. What must not happen is solitude
-        # ending the episode still pinned, which is the failure observed in the
-        # 2026-07-26 run.
-        assert solitude[-1] > env.solitude_need_min, (
-            f"solitude ended on its floor at {condition}d"
-        )
-        if condition > 0:
-            floored = sum(1 for value in solitude if value <= env.solitude_need_min)
-            assert floored < 0.5 * len(solitude), (
-                f"solitude spent {floored}/{len(solitude)} steps on its floor "
-                f"at {condition}d"
-            )
 
 
 def test_needs_stay_within_bounds():
@@ -338,7 +284,6 @@ def test_needs_stay_within_bounds():
     for _ in range(50):
         env.update_homeostatic_state()
     assert env.social_need <= env.social_need_max
-    assert env.solitude_need >= env.solitude_need_min
 
     # Drive social need to its floor by staying in contact.
     place_agent_in_contact(env)
@@ -346,7 +291,6 @@ def test_needs_stay_within_bounds():
     for _ in range(50):
         env.update_homeostatic_state()
     assert env.social_need >= env.social_need_min
-    assert env.solitude_need <= env.solitude_need_max
 
 
 def test_contact_and_gap_timers():
@@ -456,7 +400,6 @@ def test_reward_is_negative_when_regulation_worsens():
     env = make_env()
     place_agent_far_from_partner(env)
     env.social_need = env.social_set_point  # already regulated, isolation hurts
-    env.solitude_need = env.solitude_set_point
 
     _, rewards, _, _ = env.step({"agent1": STAY, "agent2": STAY})
 
@@ -469,7 +412,6 @@ def test_satiated_contact_earns_nothing_extra():
     env = make_env()
     place_agent_in_contact(env)
     env.social_need = env.social_set_point
-    env.solitude_need = env.solitude_set_point
 
     _, rewards, _, _ = env.step({"agent1": STAY, "agent2": STAY})
 
@@ -607,7 +549,6 @@ def test_histories_have_one_entry_per_step():
 
     assert steps == 30
     assert len(env.social_need_history) == 30
-    assert len(env.solitude_need_history) == 30
     assert len(env.distance_history) == 30
     assert len(env.contact_history) == 30
 

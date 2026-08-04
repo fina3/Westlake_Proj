@@ -2779,27 +2779,31 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
     done dicts only so the existing evaluation scripts, which query
     policy2 with obs["agent2"], keep working.
 
-    The moving agent carries two homeostatic variables owned by the environment
-    (not by the network):
-      social need   - rises in isolation toward a ceiling, falls flat in contact
-      solitude need - rises flat in contact, decays toward zero in isolation
+    The moving agent carries one homeostatic variable owned by the environment
+    (not by the network): social need, which rises in isolation toward a ceiling
+    and falls by a flat decrement in contact. Growth is proportional to the
+    remaining headroom, so the drift is dN/dt = -k(N - target) and there is a
+    stable interior fixed point at contact fraction f:
 
-    Both are dN/dt = -k(N - target), so both have a stable interior fixed point
-    at contact fraction f. Social regulation pins f, and the solitude rates are
-    then chosen so its own fixed point lands on its set point at that same f:
+        N* = 1 - f * satiation / ((1 - f) * build)
 
-        N*_soc = 1 - f * satiation / ((1 - f) * build)
-        N*_sol = f * solitude_build / ((1 - f) * solitude_decay)
+    Read the other way, this is what pins the duty cycle: setting N* to the set
+    point and solving for f gives the contact fraction the policy must hold to
+    stay regulated - 0.138 at the shipped rates. Nothing else in the environment
+    determines it.
 
-    Both needs must depend on N for this to work. Solitude originally decayed by
-    a flat decrement, which leaves the drift independent of N and so admits no
-    fixed point at all - it pinned to its floor for the whole 2026-07-26 run.
+    A second, opposing "solitude" need lived here until the social-need-solo
+    branch. It did not enter that fixed point, and at f = 0.138 its own
+    equilibrium sat below its set point, so at steady state it rewarded contact
+    rather than opposing it. Its only real effect was truncating the long
+    opening bouts of the deprived conditions. See git history on
+    solitude-proportional-recovery for the rates and the sweep behind them.
 
     The initial social need of each isolation condition is not stipulated: the
     prior isolation period is simulated step by step with the same rule that
     governs need during the episode, so the isolation -> need relationship and
     its saturation at long durations are both consequences of one parameter.
-    Reward is the reduction in squared error against their set points, so
+    Reward is the reduction in squared error against that set point, so
     contact only pays while the agent is actually socially deprived. The target
     behavior is: longer prior isolation -> higher initial social need -> faster
     approach -> more contact -> need falls -> eventually leave once satiated.
@@ -2837,18 +2841,7 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         self.baseline_social_need = config.get("baseline_social_need", 0.10)
         self.isolation_steps_per_day = config.get("isolation_steps_per_day", 200)
 
-        self.solitude_need_min = config.get("solitude_need_min", 0.0)
-        self.solitude_need_max = config.get("solitude_need_max", 1.0)
-        self.solitude_set_point = config.get("solitude_set_point", 0.1)
-        self.solitude_build_rate = config.get("solitude_build_rate", 0.006)
-        # Fraction of the remaining need shed per isolated step, NOT an absolute
-        # decrement. Renamed from solitude_recovery_rate when the form changed,
-        # so a stale config keyed on the old name is dropped by config.get and
-        # fails visibly rather than decaying 10x too slowly.
-        self.solitude_decay_rate = config.get("solitude_decay_rate", 0.015)
-
         self.social_error_weight = config.get("social_error_weight", 1.0)
-        self.solitude_error_weight = config.get("solitude_error_weight", 1.0)
         # The raw error reduction per step is ~1e-3, which is invisible next to
         # a movement cost. Scale it up so both terms are on the same order.
         self.homeostatic_reward_scale = config.get("homeostatic_reward_scale", 20.0)
@@ -2872,10 +2865,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
                 # Internal state: the agent cannot regulate what it cannot see.
                 "social_need": Box(low=0.0, high=1.0, shape=(1,), dtype=np.float32),
                 "social_set_point": Box(
-                    low=0.0, high=1.0, shape=(1,), dtype=np.float32
-                ),
-                "solitude_need": Box(low=0.0, high=1.0, shape=(1,), dtype=np.float32),
-                "solitude_set_point": Box(
                     low=0.0, high=1.0, shape=(1,), dtype=np.float32
                 ),
                 "contact_duration": Box(
@@ -2930,7 +2919,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         self.first_contact_step = None
         self.distance_history = []
         self.social_need_history = []
-        self.solitude_need_history = []
         self.contact_history = []
 
         # How many timesteps have we done in this episode.
@@ -2965,28 +2953,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         """
         return need + self.social_build_rate * (self.social_need_max - need)
 
-    def accumulate_solitude_need(self, need):
-        """One step of contact. Flat: crowding has no headroom term."""
-        return need + self.solitude_build_rate
-
-    def recover_solitude_need(self, need):
-        """One step of isolation, as the mirror of `accumulate_social_need`.
-
-        Decay is proportional to the need itself - the discrete form of
-        dN/dt = -kN - so the loss shrinks as the need does. Both needs are then
-        dN/dt = -k(N - target), and both have a stable interior fixed point at
-        contact fraction f:
-
-            N*_sol = f * build_rate / ((1 - f) * decay_rate)
-
-        A flat decrement here (the pre-2026-07-28 rule) makes the drift
-        independent of N, so no such fixed point exists at any rate pair: the
-        need runs to whichever bound the duty cycle points it at, and the set
-        point is unreachable for every policy. That is what pinned this need to
-        its floor for all 4000 iterations of the 2026-07-26 run.
-        """
-        return need - self.solitude_decay_rate * need
-
     def simulate_isolation(self, isolation_duration):
         """Run the prior isolation period rather than looking up its effect.
 
@@ -3010,7 +2976,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         self.initial_social_need = self.get_initial_need(self.isolation_duration)
 
         self.social_need = float(self.initial_social_need)
-        self.solitude_need = 0.0
         self.contact_duration = 0
         self.gap_duration = 0
         self.is_in_contact = False
@@ -3127,7 +3092,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
 
         if self.is_in_contact:
             self.social_need -= self.social_satiation_rate
-            self.solitude_need = self.accumulate_solitude_need(self.solitude_need)
 
             if not was_in_contact and self.gap_duration > 0:
                 self.gap_lengths.append(self.gap_duration)
@@ -3141,7 +3105,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         else:
             # Same rule as the simulated isolation period before the episode.
             self.social_need = self.accumulate_social_need(self.social_need)
-            self.solitude_need = self.recover_solitude_need(self.solitude_need)
 
             if was_in_contact and self.contact_duration > 0:
                 self.contact_bout_lengths.append(self.contact_duration)
@@ -3152,34 +3115,31 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         self.social_need = float(
             np.clip(self.social_need, self.social_need_min, self.social_need_max)
         )
-        self.solitude_need = float(
-            np.clip(self.solitude_need, self.solitude_need_min, self.solitude_need_max)
-        )
 
     def calculate_homeostatic_error(self):
         social_error = (self.social_need - self.social_set_point) ** 2
-        solitude_error = (self.solitude_need - self.solitude_set_point) ** 2
 
-        return float(
-            self.social_error_weight * social_error
-            + self.solitude_error_weight * solitude_error
-        )
+        return float(self.social_error_weight * social_error)
 
     def calculate_reward(self, old_error, new_error, action):
         """Reward the reduction of homeostatic error, minus a movement cost.
 
         There is deliberately no unconditional contact bonus: once the social
-        need sits at its set point, staying in contact earns nothing and the
-        rising solitude need makes it actively costly, which is what should
-        drive the agent to leave.
+        need sits at its set point, staying in contact earns nothing, and past
+        it contact becomes actively costly. That overshoot is the only force
+        driving the agent to leave now that the opposing solitude need is gone.
 
-        That second clause only holds while the solitude need is at or above its
-        set point, since below it a rising need moves toward the set point and
-        contact is rewarded instead. It requires N*_sol (see the class
-        docstring) to sit at the set point at the realised contact fraction, and
-        to overshoot it during the long opening bouts of the deprived
-        conditions. It was false for the whole 2026-07-26 run, where the
-        solitude need never left its floor and contributed no gradient at all.
+        It bites because satiation is a flat decrement rather than a decay
+        toward the set point, so the need does not asymptote at 0.2 - it keeps
+        falling through it. Below the set point each further contact step widens
+        the squared error again: at need 0.10 the step costs
+        20 * ((n - 0.2)^2 - (n - 0.21)^2) = 0.042, four times the movement cost.
+
+        The one gap is the floor. Clipped at social_need_min the need stops
+        moving, the error stops changing, and contact is free again - STAY costs
+        nothing. So the pressure to leave is real but finite, and it vanishes in
+        the regime the agent reaches by over-staying. Whether that is enough on
+        its own is what the social-need-solo branch measures.
         """
         regulation_reward = self.homeostatic_reward_scale * (old_error - new_error)
         movement_cost = 0.0 if action == 4 else self.movement_cost
@@ -3211,10 +3171,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
             "in_contact": int(self.is_in_contact),
             "social_need": np.array([self.social_need], dtype=np.float32),
             "social_set_point": np.array([self.social_set_point], dtype=np.float32),
-            "solitude_need": np.array([self.solitude_need], dtype=np.float32),
-            "solitude_set_point": np.array(
-                [self.solitude_set_point], dtype=np.float32
-            ),
             "contact_duration": self.normalize_duration(self.contact_duration),
             "gap_duration": self.normalize_duration(self.gap_duration),
         }
@@ -3236,8 +3192,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
             "in_contact": 0,
             "social_need": np.zeros(1, dtype=np.float32),
             "social_set_point": np.zeros(1, dtype=np.float32),
-            "solitude_need": np.zeros(1, dtype=np.float32),
-            "solitude_set_point": np.zeros(1, dtype=np.float32),
             "contact_duration": np.zeros(1, dtype=np.float32),
             "gap_duration": np.zeros(1, dtype=np.float32),
         }
@@ -3255,7 +3209,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
     def record_step_metrics(self):
         self.distance_history.append(self.get_distance_to_partner())
         self.social_need_history.append(self.social_need)
-        self.solitude_need_history.append(self.solitude_need)
         self.contact_history.append(int(self.is_in_contact))
 
     def finalize_episode_metrics(self):
@@ -3291,7 +3244,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
                 float(np.mean(self.distance_history)) if self.distance_history else 0.0
             ),
             "final_social_need": self.social_need,
-            "final_solitude_need": self.solitude_need,
         }
         return {"agent1": metrics, "agent2": {}}
 
@@ -3317,7 +3269,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         print(f"{'!Contact!' if self.is_in_contact else ''}")
         print(f"isolation={self.isolation_duration}d")
         print("social  ={: .3f} (set {: .2f})".format(self.social_need, self.social_set_point))
-        print("solitude={: .3f} (set {: .2f})".format(self.solitude_need, self.solitude_set_point))
         print("R1={: .1f}".format(self.agent1_R))
         print()
 
@@ -3393,15 +3344,6 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
             (increment, text_y_position + 30),
             font,
             "crimson",
-        )
-        self.draw_need_bar(
-            draw,
-            "solitude",
-            self.solitude_need,
-            self.solitude_set_point,
-            (increment, text_y_position + 60),
-            font,
-            "steelblue",
         )
 
         # Display the updated image

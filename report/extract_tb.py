@@ -15,7 +15,6 @@ COLS = [
     "custom_metrics/mean_contact_bout_duration_mean",
     "custom_metrics/mean_partner_distance_mean",
     "custom_metrics/final_social_need_mean",
-    "custom_metrics/final_solitude_need_mean",
     "custom_metrics/initial_social_need_mean",
     "info/learner/policy1/learner_stats/total_loss",
     "info/learner/policy1/learner_stats/policy_loss",

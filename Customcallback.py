@@ -64,7 +64,6 @@ class SocialCallbacks(DefaultCallbacks):
         "latency_to_first_contact",
         "mean_partner_distance",
         "final_social_need",
-        "final_solitude_need",
     )
 
     # Split by condition, plus episode return. isolation_duration is excluded:
