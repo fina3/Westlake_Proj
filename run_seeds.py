@@ -20,6 +20,7 @@ about the results depends on this choice.
 import argparse
 import datetime
 import os
+import signal
 import subprocess
 import sys
 
@@ -47,18 +48,47 @@ def stamp():
     return datetime.datetime.now().strftime("%H:%M:%S")
 
 
+def detach(log_path):
+    """Put the runner beyond the reach of whatever kills the launching shell.
+
+    os.setsid() alone was not enough. The 2026-08-04 sweep was launched that
+    way and lost its runner partway through seed 101: the trainer, already
+    forked, survived as an orphan and ran to completion, but nothing was left
+    to start seeds 102-104, so three of four runs never happened and the log
+    ends mid-sweep with no exit line. A session leader is still a descendant of
+    its launcher, so anything that walks the process tree reaches it.
+
+    The double fork reparents this process to init, so it leaves that tree
+    entirely; SIGHUP is ignored so a terminal hangup cannot reach it either.
+    The intermediate parents must _exit rather than return, or several copies
+    run the sweep at once. Standard output is redirected because the pipe we
+    inherited dies with the launcher, and writing to it afterwards raises
+    EPIPE - which is one way to lose a runner mid-sweep.
+    """
+    if os.fork() > 0:
+        os._exit(0)
+    os.setsid()
+    if os.fork() > 0:
+        os._exit(0)
+
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+    out = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.dup2(out, 1)
+    os.dup2(out, 2)
+
+
 def main():
     args = parse_args()
 
-    if not args.no_detach:
-        # Fails with EPERM if we are already a session leader, which is fine -
-        # that is the state we wanted.
-        try:
-            os.setsid()
-        except OSError:
-            pass
-
     os.makedirs(args.results_root, exist_ok=True)
+
+    if not args.no_detach:
+        detach(os.path.join(args.results_root, "runner.log"))
     summary_path = os.path.join(args.results_root, "run_seeds.log")
 
     with open(summary_path, "a", buffering=1) as summary:

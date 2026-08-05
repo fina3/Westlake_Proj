@@ -32,7 +32,24 @@ HOMEOSTASIS_CONFIG = {
     # Prior isolation is simulated with the build rate above rather than looked
     # up, so these two values plus social_build_rate fix the initial need of
     # every isolation condition.
-    "baseline_social_need": 0.10,
+    #
+    # The baseline is the need of an animal that was never isolated, so it
+    # belongs AT the set point: not deprived, not sated, nothing to correct.
+    # It sat at 0.10 until 2026-08-05, half a set point below target, which made
+    # the day-0 agent actively contact-averse rather than merely undriven -
+    # approaching lowers need and widens the error, so contact does not pay
+    # until 62 steps of rebuilding carry need past N* + s/2 = 0.205. That is
+    # visible in the hazard panels as a day-0 initiation curve that RISES from
+    # ~0 with tau = 46 steps, where every curve in Liu et al. decays, and it is
+    # why day 5 ends below day 0 there. Liu's day-0 mice initiate throughout at
+    # a low flat 0.12-0.17; they are unmotivated, not repelled.
+    #
+    # Raising it re-derives the whole ladder, since simulate_isolation starts
+    # here: N0 goes 0.100/0.397/0.729/0.878 -> 0.200/0.464/0.759/0.892, and the
+    # opening bout (N0 - N*)/s goes 0/19.7/52.9/67.8 -> 0/26.4/55.9/69.2 steps.
+    # The conditions stay ordered and still saturate; they are compressed at the
+    # top because the headroom below the ceiling is what shrinks.
+    "baseline_social_need": 0.20,
     "isolation_steps_per_day": 200,
     # One drive only. The opposing solitude need and its rates were removed on
     # the social-need-solo branch: they did not enter the contact-fraction fixed
