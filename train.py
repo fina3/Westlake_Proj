@@ -90,6 +90,16 @@ def get_args():
         "back in. Never left unset: the 2026-07-26 run had seed=None and is "
         "gone for good.",
     )
+    parser.add_argument(
+        "--social_satiation_rate",
+        type=float,
+        default=None,
+        help="k_s: the flat decrement applied to social need on each contact "
+        "step. Omit to use the value in HOMEOSTASIS_CONFIG (0.01). The "
+        "ks_values sweep passes 0.005 and 0.0025. Whatever is used is written "
+        "into the trial's params.json, which is where the evaluation scripts "
+        "read it back from.",
+    )
     parser.add_argument("--checkpoint_frequency", type=int, default=10)
     parser.add_argument("--resume", default=False)
 

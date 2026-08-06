@@ -15,6 +15,11 @@ about the results depends on this choice.
     conda activate marl
     python run_seeds.py                     # 101 102 103 104, 4000 iters each
     python run_seeds.py --seeds 101 --train_iter 100
+    python run_seeds.py --ks 0.005 0.0025 --seeds 101 \
+        --results_root ./results/ks_sweep   # arm x seed, still one at a time
+
+--results_root has no useful default for a new experiment: it still points at
+the tree of whichever sweep was run last, so pass it explicitly.
 """
 
 import argparse
@@ -31,6 +36,16 @@ def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--seeds", type=int, nargs="+", default=[101, 102, 103, 104])
     p.add_argument("--train_iter", type=int, default=4000)
+    p.add_argument(
+        "--ks",
+        type=float,
+        nargs="+",
+        default=None,
+        help="k_s arms to sweep (social_satiation_rate). Each arm gets its own "
+        "ks_<value>/ level under --results_root, and every seed is run under "
+        "every arm. Omit for a plain seed sweep at the config's k_s, which "
+        "keeps the old <results_root>/seed_<n>/ layout.",
+    )
     p.add_argument(
         "--results_root",
         default="./results/seeds_nosolitude",
@@ -91,35 +106,54 @@ def main():
         detach(os.path.join(args.results_root, "runner.log"))
     summary_path = os.path.join(args.results_root, "run_seeds.log")
 
+    # One arm of None means "run at the config's k_s", and keeps the flat
+    # <results_root>/seed_<n>/ layout every earlier sweep used.
+    arms = args.ks if args.ks else [None]
+
     with open(summary_path, "a", buffering=1) as summary:
         summary.write(f"[{stamp()}] pid {os.getpid()} sid {os.getsid(0)} "
-                      f"seeds {args.seeds} x {args.train_iter} iters\n")
+                      f"seeds {args.seeds} x {args.train_iter} iters"
+                      + (f" x k_s {args.ks}" if args.ks else "") + "\n")
 
-        for seed in args.seeds:
-            out_dir = os.path.join(args.results_root, f"seed_{seed}")
-            os.makedirs(out_dir, exist_ok=True)
-            log_path = os.path.join(out_dir, "train.log")
+        # Arms are sequential inside this one detached process on purpose.
+        # Launching a runner per arm would put them on the CPU together, and
+        # four concurrent trials measured ~15 s/iter against ~3.7 s/iter for
+        # one - the same reason the seeds themselves run one at a time.
+        for k_s in arms:
+            if k_s is not None:
+                arm_root = os.path.join(args.results_root, f"ks_{k_s:g}")
+                summary.write(f"[{stamp()}] arm k_s={k_s:g} -> {arm_root}\n")
+            else:
+                arm_root = args.results_root
 
-            cmd = [
-                sys.executable, "train.py",
-                "--condition", CONDITION,
-                "--output_dir", out_dir,
-                "--train_iter", str(args.train_iter),
-                "--num_gpus", "0",
-                "--seed", str(seed),
-                "--checkpoint_frequency", "10",
-            ]
+            for seed in args.seeds:
+                out_dir = os.path.join(arm_root, f"seed_{seed}")
+                os.makedirs(out_dir, exist_ok=True)
+                log_path = os.path.join(out_dir, "train.log")
+                label = f"seed {seed}" + (f" k_s={k_s:g}" if k_s is not None else "")
 
-            summary.write(f"[{stamp()}] seed {seed} start -> {log_path}\n")
-            with open(log_path, "w") as log:
-                code = subprocess.call(cmd, stdout=log, stderr=subprocess.STDOUT)
-            summary.write(f"[{stamp()}] seed {seed} exit {code}\n")
+                cmd = [
+                    sys.executable, "train.py",
+                    "--condition", CONDITION,
+                    "--output_dir", out_dir,
+                    "--train_iter", str(args.train_iter),
+                    "--num_gpus", "0",
+                    "--seed", str(seed),
+                    "--checkpoint_frequency", "10",
+                ]
+                if k_s is not None:
+                    cmd += ["--social_satiation_rate", repr(float(k_s))]
 
-            # Keep going: one seed dying should not cost the remaining runs.
-            # train.py calls ray.init(log_to_driver=False), so the reason is in
-            # the trial's error.txt rather than in train.log.
-            if code != 0:
-                summary.write(f"[{stamp()}] seed {seed} FAILED, continuing\n")
+                summary.write(f"[{stamp()}] {label} start -> {log_path}\n")
+                with open(log_path, "w") as log:
+                    code = subprocess.call(cmd, stdout=log, stderr=subprocess.STDOUT)
+                summary.write(f"[{stamp()}] {label} exit {code}\n")
+
+                # Keep going: one seed dying should not cost the remaining runs.
+                # train.py calls ray.init(log_to_driver=False), so the reason is
+                # in the trial's error.txt rather than in train.log.
+                if code != 0:
+                    summary.write(f"[{stamp()}] {label} FAILED, continuing\n")
 
         summary.write(f"[{stamp()}] all seeds done\n")
 

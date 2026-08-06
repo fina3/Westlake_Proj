@@ -28,6 +28,20 @@ HOMEOSTASIS_CONFIG = {
     "social_need_max": 1.0,
     "social_set_point": 0.2,
     "social_build_rate": 0.002,
+    # k_s in the deck's N_{t+1} = N_t - k_s: the flat decrement applied to need
+    # on every contact step. It sets the duty cycle the policy has to hold,
+    #
+    #     f = build*(1 - N*) / (build*(1 - N*) + k_s)
+    #
+    # which is 0.138 here, 0.242 at 0.005 and 0.390 at 0.0025. It also sets how
+    # hard the agent is pushed back out of contact: past the set point another
+    # contact step costs 20*k_s*(2d + k_s) against a movement cost of 0.01, so
+    # withdrawal stops paying until need has fallen d below the set point -
+    # 0.020 at 0.01, 0.048 at 0.005, 0.099 at 0.0025.
+    #
+    # The value stays at the shipped 0.01 and the ks_values sweep passes the
+    # other arms on the command line (train.py --social_satiation_rate), so the
+    # control arm is still exactly what this file describes.
     "social_satiation_rate": 0.01,
     # Prior isolation is simulated with the build rate above rather than looked
     # up, so these two values plus social_build_rate fix the initial need of
@@ -92,6 +106,12 @@ def get_config(args):
     if is_social:
         env_config.update(HOMEOSTASIS_CONFIG)
         env_config["ts"] = SOCIAL_EPISODE_LENGTH
+        # Sweep arms override k_s here rather than by editing HOMEOSTASIS_CONFIG,
+        # so a run is described by its command line and the file keeps holding
+        # the control value. None means "whatever the config says".
+        k_s = getattr(args, "social_satiation_rate", None)
+        if k_s is not None:
+            env_config["social_satiation_rate"] = float(k_s)
     ENV_CLASSES = {
         "MultiAgentSync_fullobs": MultiAgentSync_fullobs,
         "MultiAgentSing_fullobs": MultiAgentSing_fullobs,

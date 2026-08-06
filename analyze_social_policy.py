@@ -15,6 +15,8 @@ the same number of episodes and the comparison is balanced.
 """
 
 import argparse
+import glob
+import json
 import os
 
 import numpy as np
@@ -55,6 +57,71 @@ def get_args():
     if args.num_gpus > 0 and not torch.cuda.is_available():
         args.num_gpus = 0
     return args
+
+
+def trained_env_config(ck_path):
+    """The homeostasis rates the checkpoint was actually trained with.
+
+    get_config() builds env_config from the module-level HOMEOSTASIS_CONFIG, so
+    an evaluation run uses whatever is in the *file* rather than whatever the
+    policy was *trained* under. That is fine while one set of rates is checked
+    in, and silently wrong the moment a sweep varies them: rolling the k_s =
+    0.0025 policy out at 0.01 produces a complete, plausible set of panels
+    describing a dynamics the agent never saw.
+
+    RLlib writes the whole env_config into the trial's params.json, so the run
+    describes itself. Read it back and let it win.
+
+    Returns {} when there is nothing to read - an older tree, or a checkpoint
+    passed directly rather than as an experiment directory - so callers fall
+    back to the file defaults exactly as before.
+    """
+    for pattern in ("params.json", "*/params.json", "*/*/params.json"):
+        hits = sorted(glob.glob(os.path.join(ck_path, pattern)))
+        if hits:
+            break
+    else:
+        return {}
+    if not hits:
+        return {}
+
+    with open(hits[0]) as fh:
+        env_config = json.load(fh).get("env_config", {})
+    return {k: env_config[k] for k in HOMEOSTASIS_CONFIG if k in env_config}
+
+
+def apply_trained_env_config(env_config, ck_path, overrides=None):
+    """Overlay the checkpoint's rates onto env_config, announcing any change.
+
+    A mismatch between the file and the checkpoint is the whole point of this
+    function, so it is printed rather than swallowed: the log of every rollout
+    then records which rates it ran under. `overrides` (explicit command-line
+    values) win over both, for deliberate cross-condition probes.
+    """
+    trained = trained_env_config(ck_path)
+    if not trained:
+        print("no params.json next to the checkpoint - using the rates in "
+              "current_config_xy.py")
+        return env_config
+
+    differs = {k: v for k, v in trained.items() if env_config.get(k) != v}
+    env_config.update(trained)
+    for key, value in (overrides or {}).items():
+        if value is not None:
+            env_config[key] = value
+            differs.pop(key, None)
+
+    if differs:
+        print("rates restored from the checkpoint's params.json:")
+        for key, value in sorted(differs.items()):
+            print(f"  {key}: {HOMEOSTASIS_CONFIG.get(key)} (file) -> {value} (trained)")
+    else:
+        print("checkpoint rates match current_config_xy.py")
+    if overrides and any(v is not None for v in overrides.values()):
+        for key, value in sorted(overrides.items()):
+            if value is not None:
+                print(f"  {key}: {value} (forced on the command line)")
+    return env_config
 
 
 def find_best_checkpoint(ck_path):
@@ -165,6 +232,8 @@ def main():
     ray.init(log_to_driver=False, ignore_reinit_error=True)
 
     config, env_config = get_config(args)
+    env_config = apply_trained_env_config(env_config, args.checkpoint_dir)
+    config["env_config"] = env_config
     env = SocialHomeostasis_fullobs(config=env_config)
     set_point = env.social_set_point
 

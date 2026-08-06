@@ -50,7 +50,11 @@ import torch
 from matplotlib.patches import Patch
 from ray.rllib.agents.ppo import PPOTrainer
 
-from analyze_social_policy import find_best_checkpoint, force_condition
+from analyze_social_policy import (
+    apply_trained_env_config,
+    find_best_checkpoint,
+    force_condition,
+)
 from hazard_stats import fit_decay, fit_line, wilson_ci
 from current_config_xy import get_config, resolve_seed
 from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
@@ -143,6 +147,14 @@ def get_args():
     p.add_argument("--randomize_loc", type=bool, default=True)
     p.add_argument("--randomize_miss", type=bool, default=False)
     p.add_argument("--seed", type=int, default=None)
+    p.add_argument(
+        "--social_satiation_rate",
+        type=float,
+        default=None,
+        help="force k_s for the rollout instead of taking it from the "
+        "checkpoint's params.json. Only for deliberately evaluating a policy "
+        "off its training dynamics; leave unset for the panels.",
+    )
     p.add_argument(
         "--reuse",
         action="store_true",
@@ -955,6 +967,15 @@ def main():
         print(f"\nrollout seed          : {seed}")
 
         config, env_config = get_config(args)
+        # The panels have to be rendered under the dynamics the policy was
+        # trained on, and k_s now varies across runs, so the checkpoint's own
+        # params.json wins over whatever is checked into current_config_xy.py.
+        env_config = apply_trained_env_config(
+            env_config,
+            args.checkpoint_dir,
+            overrides={"social_satiation_rate": args.social_satiation_rate},
+        )
+        config["env_config"] = env_config
         env = SocialHomeostasis_fullobs(config=env_config)
         ep_len = env.timestep_limit
         set_point = env.social_set_point
