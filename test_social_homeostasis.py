@@ -7,11 +7,13 @@ broken observation space in a second, instead of after hours of PPO.
     conda activate marl && pytest test_social_homeostasis.py -v
 """
 
+import os
 import random
 
 import numpy as np
 import pytest
 
+from current_config_xy import HOMEOSTASIS_CONFIG
 from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     ISOLATION_CONDITIONS,
     SocialHomeostasis_fullobs,
@@ -218,7 +220,7 @@ def test_social_converges_to_predicted_equilibrium_under_fixed_duty_cycle():
     env = make_env()
     f = 1.0 / 8.0
     predicted = 1 - (f * env.social_satiation_rate) / (
-        (1 - f) * env.social_build_rate
+        (1 - f) * env.social_build_rate_reunion
     )
 
     from_below = run_fixed_duty_cycle(env, 0.0)
@@ -239,7 +241,9 @@ def test_set_point_implies_the_shipped_contact_fraction():
     that every hazard panel is read against.
     """
     env = make_env()
-    headroom = env.social_build_rate * (env.social_need_max - env.social_set_point)
+    headroom = env.social_build_rate_reunion * (
+        env.social_need_max - env.social_set_point
+    )
     f_implied = headroom / (env.social_satiation_rate + headroom)
 
     assert f_implied == pytest.approx(0.138, abs=0.001)
@@ -581,3 +585,117 @@ def test_reset_clears_episode_state():
     assert env.first_contact_step is None
     assert env.timesteps == 0
     assert env.social_need_history == []
+
+
+# --------------------------------------------------------------------- #
+# the build rate is split: isolation is protocol, reunion is the variable #
+# --------------------------------------------------------------------- #
+#
+# make_env() passes only height/width/ts, so the env falls back to its own
+# constructor defaults (build 0.001, baseline 0.10) rather than the shipped
+# HOMEOSTASIS_CONFIG (0.002, 0.20). The N0 ladder below is a property of the
+# shipped rates, so these tests have to say so explicitly.
+
+REUNION_ARMS = (0.001, 0.002, 0.004)
+
+# 1 - (1 - N0)(1 - k)^(200 d) at baseline 0.20, isolation build 0.002.
+SHIPPED_INITIAL_NEED = {0: 0.200, 1: 0.464, 3: 0.759, 5: 0.892}
+
+
+def shipped_env(**overrides):
+    config = dict(HOMEOSTASIS_CONFIG)
+    config.update(overrides)
+    return make_env(**config)
+
+
+def test_initial_need_ladder_is_identical_across_reunion_arms():
+    """The whole point of the split. Sweeping k_b must not move where any
+    condition starts, or the arms are running different protocols and a change
+    in h_g cannot be attributed to the build rate."""
+    for k_b in REUNION_ARMS:
+        env = shipped_env(social_build_rate_reunion=k_b)
+        for days, expected in SHIPPED_INITIAL_NEED.items():
+            assert env.get_initial_need(days) == pytest.approx(expected, abs=1e-3), (
+                f"k_b={k_b} moved the {days}d starting need"
+            )
+
+
+def test_gap_update_scales_with_the_reunion_rate():
+    """One step apart raises need by k_b * headroom, and only the reunion rate
+    enters."""
+    for k_b in REUNION_ARMS:
+        env = shipped_env(social_build_rate_reunion=k_b)
+        place_agent_far_from_partner(env)
+        before = env.social_need
+        env.update_homeostatic_state()
+        expected = before + k_b * (env.social_need_max - before)
+        assert env.social_need == pytest.approx(expected, abs=1e-9)
+
+
+def test_contact_update_still_uses_the_satiation_rate():
+    """The split must not leak into the contact branch: in contact the need
+    falls by k_s flat, whatever k_b is."""
+    for k_b in REUNION_ARMS:
+        env = shipped_env(social_build_rate_reunion=k_b)
+        place_agent_in_contact(env)
+        before = env.social_need
+        env.update_homeostatic_state()
+        assert env.social_need == pytest.approx(
+            before - env.social_satiation_rate, abs=1e-9
+        )
+
+
+def test_isolation_rate_is_not_reachable_from_the_reunion_sweep():
+    env = shipped_env(social_build_rate_reunion=0.004)
+    assert env.social_build_rate_isolation == pytest.approx(0.002)
+    assert env.social_build_rate_reunion == pytest.approx(0.004)
+
+
+def test_fused_rate_is_ambiguous_once_the_arms_differ():
+    """A stale caller must fail loudly rather than silently pick one rate."""
+    env = shipped_env(social_build_rate_reunion=0.004)
+    with pytest.raises(AttributeError, match="ambiguous"):
+        env.social_build_rate
+
+    same = shipped_env()
+    assert same.social_build_rate == pytest.approx(0.002)
+
+
+def test_legacy_config_maps_to_both_rates():
+    """A pre-split env_config names only social_build_rate. It must reproduce
+    pre-split behaviour exactly, not fall back to a default."""
+    env = make_env(social_build_rate=0.002, baseline_social_need=0.20,
+                   social_satiation_rate=0.01)
+    assert env.social_build_rate_isolation == pytest.approx(0.002)
+    assert env.social_build_rate_reunion == pytest.approx(0.002)
+    for days, expected in SHIPPED_INITIAL_NEED.items():
+        assert env.get_initial_need(days) == pytest.approx(expected, abs=1e-3)
+
+
+def test_pre_split_checkpoint_resolves_both_rates():
+    """Every checkpoint before kb_var - including both k_s arms and the k_s =
+    0.01 control - carries only the fused key. Resolving it to both halves is
+    what stops those policies being evaluated through the diverged env."""
+    ckpt = ("results/seeds_baseline_setpoint/seed_101/"
+            "PPO_2026-08-05_17-31-17")
+    if not os.path.isdir(ckpt):
+        pytest.skip("control checkpoint not on this machine (results/ is gitignored)")
+
+    from analyze_social_policy import trained_env_config
+
+    resolved = trained_env_config(ckpt)
+    assert resolved["social_build_rate_isolation"] == pytest.approx(0.002)
+    assert resolved["social_build_rate_reunion"] == pytest.approx(0.002)
+    assert resolved["social_satiation_rate"] == pytest.approx(0.01)
+    assert resolved["baseline_social_need"] == pytest.approx(0.20)
+
+
+def test_control_arm_reproduces_the_shipped_duty_cycle():
+    """k_b,reunion = 0.002 is the pre-split control: the fixed point and the
+    0.138 contact fraction must be untouched by the split."""
+    env = shipped_env()
+    headroom = env.social_build_rate_reunion * (
+        env.social_need_max - env.social_set_point
+    )
+    f_implied = headroom / (env.social_satiation_rate + headroom)
+    assert f_implied == pytest.approx(0.138, abs=0.001)

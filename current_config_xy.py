@@ -27,7 +27,21 @@ HOMEOSTASIS_CONFIG = {
     "social_need_min": 0.0,
     "social_need_max": 1.0,
     "social_set_point": 0.2,
-    "social_build_rate": 0.002,
+    # One build rate did both jobs until the kb_var branch. Slide 44 sweeps how
+    # fast need rebuilds during the reunion episode, k_b, while holding the
+    # initial need of every condition fixed - which is impossible with one
+    # number, because simulate_isolation derives that initial need by running
+    # the same rate for 200*days steps.
+    #
+    # isolation is protocol, not parameter: it is what "1 day deprived" means,
+    # and it fixes the ladder 0.200 / 0.464 / 0.759 / 0.892 that every hazard
+    # panel is read against. Changing it invalidates the comparison to Liu and
+    # to every run so far. There is deliberately no command-line flag for it.
+    "social_build_rate_isolation": 0.002,
+    # reunion is the independent variable: k_b in N_{t+1} = N_t + k_b (1 - N_t),
+    # swept over .001 / .002 / .004 (train.py --social_build_rate_reunion).
+    # Equal to the isolation rate here, so this file is the pre-split control.
+    "social_build_rate_reunion": 0.002,
     # k_s in the deck's N_{t+1} = N_t - k_s: the flat decrement applied to need
     # on every contact step. It sets the duty cycle the policy has to hold,
     #
@@ -106,12 +120,16 @@ def get_config(args):
     if is_social:
         env_config.update(HOMEOSTASIS_CONFIG)
         env_config["ts"] = SOCIAL_EPISODE_LENGTH
-        # Sweep arms override k_s here rather than by editing HOMEOSTASIS_CONFIG,
-        # so a run is described by its command line and the file keeps holding
-        # the control value. None means "whatever the config says".
-        k_s = getattr(args, "social_satiation_rate", None)
-        if k_s is not None:
-            env_config["social_satiation_rate"] = float(k_s)
+        # Sweep arms override their rate here rather than by editing
+        # HOMEOSTASIS_CONFIG, so a run is described by its command line and the
+        # file keeps holding the control value. None means "whatever the config
+        # says". social_build_rate_isolation is absent on purpose: it is
+        # protocol, and a flag for it would invite the confound the split exists
+        # to remove.
+        for key in ("social_satiation_rate", "social_build_rate_reunion"):
+            value = getattr(args, key, None)
+            if value is not None:
+                env_config[key] = float(value)
     ENV_CLASSES = {
         "MultiAgentSync_fullobs": MultiAgentSync_fullobs,
         "MultiAgentSing_fullobs": MultiAgentSing_fullobs,

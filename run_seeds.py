@@ -17,6 +17,8 @@ about the results depends on this choice.
     python run_seeds.py --seeds 101 --train_iter 100
     python run_seeds.py --ks 0.005 0.0025 --seeds 101 \
         --results_root ./results/ks_sweep   # arm x seed, still one at a time
+    python run_seeds.py --kb 0.001 0.002 0.004 --seeds 101 \
+        --results_root ./results/kb_sweep   # the slide-44 build-rate sweep
 
 --results_root has no useful default for a new experiment: it still points at
 the tree of whichever sweep was run last, so pass it explicitly.
@@ -45,6 +47,15 @@ def parse_args():
         "ks_<value>/ level under --results_root, and every seed is run under "
         "every arm. Omit for a plain seed sweep at the config's k_s, which "
         "keeps the old <results_root>/seed_<n>/ layout.",
+    )
+    p.add_argument(
+        "--kb",
+        type=float,
+        nargs="+",
+        default=None,
+        help="k_b arms to sweep (social_build_rate_reunion), same layout under "
+        "kb_<value>/. Mutually exclusive with --ks: sweeping both at once "
+        "would confound the two rates.",
     )
     p.add_argument(
         "--results_root",
@@ -100,29 +111,39 @@ def detach(log_path):
 def main():
     args = parse_args()
 
+    # Before detaching, or the message lands in runner.log where nobody is
+    # looking and the shell reports a clean exit.
+    if args.ks and args.kb:
+        sys.exit("--ks and --kb are mutually exclusive: sweeping the satiation "
+                 "and build rates together confounds them.")
+
+    # One arm of None means "run at the config's rates", and keeps the flat
+    # <results_root>/seed_<n>/ layout every earlier sweep used.
+    swept_flag = "--social_satiation_rate" if args.ks else "--social_build_rate_reunion"
+    swept_prefix = "ks" if args.ks else "kb"
+    arms = args.ks or args.kb or [None]
+
     os.makedirs(args.results_root, exist_ok=True)
 
     if not args.no_detach:
         detach(os.path.join(args.results_root, "runner.log"))
     summary_path = os.path.join(args.results_root, "run_seeds.log")
 
-    # One arm of None means "run at the config's k_s", and keeps the flat
-    # <results_root>/seed_<n>/ layout every earlier sweep used.
-    arms = args.ks if args.ks else [None]
-
     with open(summary_path, "a", buffering=1) as summary:
         summary.write(f"[{stamp()}] pid {os.getpid()} sid {os.getsid(0)} "
                       f"seeds {args.seeds} x {args.train_iter} iters"
-                      + (f" x k_s {args.ks}" if args.ks else "") + "\n")
+                      + (f" x {swept_prefix} {arms}" if arms != [None] else "")
+                      + "\n")
 
         # Arms are sequential inside this one detached process on purpose.
         # Launching a runner per arm would put them on the CPU together, and
         # four concurrent trials measured ~15 s/iter against ~3.7 s/iter for
         # one - the same reason the seeds themselves run one at a time.
-        for k_s in arms:
-            if k_s is not None:
-                arm_root = os.path.join(args.results_root, f"ks_{k_s:g}")
-                summary.write(f"[{stamp()}] arm k_s={k_s:g} -> {arm_root}\n")
+        for rate in arms:
+            if rate is not None:
+                arm_root = os.path.join(args.results_root, f"{swept_prefix}_{rate:g}")
+                summary.write(
+                    f"[{stamp()}] arm {swept_prefix}={rate:g} -> {arm_root}\n")
             else:
                 arm_root = args.results_root
 
@@ -130,7 +151,8 @@ def main():
                 out_dir = os.path.join(arm_root, f"seed_{seed}")
                 os.makedirs(out_dir, exist_ok=True)
                 log_path = os.path.join(out_dir, "train.log")
-                label = f"seed {seed}" + (f" k_s={k_s:g}" if k_s is not None else "")
+                label = f"seed {seed}" + (
+                    f" {swept_prefix}={rate:g}" if rate is not None else "")
 
                 cmd = [
                     sys.executable, "train.py",
@@ -141,8 +163,8 @@ def main():
                     "--seed", str(seed),
                     "--checkpoint_frequency", "10",
                 ]
-                if k_s is not None:
-                    cmd += ["--social_satiation_rate", repr(float(k_s))]
+                if rate is not None:
+                    cmd += [swept_flag, repr(float(rate))]
 
                 summary.write(f"[{stamp()}] {label} start -> {log_path}\n")
                 with open(log_path, "w") as log:

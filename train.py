@@ -100,6 +100,16 @@ def get_args():
         "into the trial's params.json, which is where the evaluation scripts "
         "read it back from.",
     )
+    parser.add_argument(
+        "--social_build_rate_reunion",
+        type=float,
+        default=None,
+        help="k_b: how fast social need rebuilds during in-episode gaps, "
+        "N_{t+1} = N_t + k_b (1 - N_t). Omit to use HOMEOSTASIS_CONFIG (0.002). "
+        "The kb_var sweep passes 0.001 / 0.002 / 0.004. The isolation build "
+        "rate is deliberately not exposed: it fixes what each condition's "
+        "initial need means and must stay equal across arms.",
+    )
     parser.add_argument("--checkpoint_frequency", type=int, default=10)
     parser.add_argument("--resume", default=False)
 

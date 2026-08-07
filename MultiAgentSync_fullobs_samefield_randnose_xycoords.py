@@ -2832,7 +2832,25 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         self.social_need_min = config.get("social_need_min", 0.0)
         self.social_need_max = config.get("social_need_max", 1.0)
         self.social_set_point = config.get("social_set_point", 0.2)
-        self.social_build_rate = config.get("social_build_rate", 0.001)
+        # Need builds at the same *rule* whether the agent is alone before the
+        # episode or alone during it, but the rate is now separately specified
+        # for the two, because they play different roles in the design:
+        #
+        #   isolation - part of the protocol. It is what "1 day deprived"
+        #     means, so it has to be identical across arms or the conditions
+        #     are not the same conditions.
+        #   reunion   - the independent variable of the slide-44 sweep, k_b.
+        #
+        # Both default to the legacy single key, so a pre-split env_config
+        # reproduces the old behaviour exactly and old checkpoints stay
+        # evaluable. See the social_build_rate property below.
+        _legacy_build_rate = config.get("social_build_rate", 0.001)
+        self.social_build_rate_isolation = config.get(
+            "social_build_rate_isolation", _legacy_build_rate
+        )
+        self.social_build_rate_reunion = config.get(
+            "social_build_rate_reunion", _legacy_build_rate
+        )
         self.social_satiation_rate = config.get("social_satiation_rate", 0.005)
         # Social need after zero isolation, and how many environment steps one
         # "day" of prior isolation corresponds to. Together with the build rate
@@ -2942,29 +2960,68 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
     def reset_partner_position(self):
         self.agent2_pos = list(self.partner_pos)
 
-    def accumulate_social_need(self, need):
-        """One step of isolation.
+    @property
+    def social_build_rate(self):
+        """The pre-split single rate, for callers that predate the split.
+
+        Returning it silently when the two rates differ would let a stale call
+        site pick one arbitrarily and report a number for dynamics that are not
+        running - so it raises instead. Anything that trips this needs to say
+        which of the two rates it means.
+        """
+        if self.social_build_rate_isolation != self.social_build_rate_reunion:
+            raise AttributeError(
+                "social_build_rate is ambiguous once the rates are split: "
+                f"isolation={self.social_build_rate_isolation}, "
+                f"reunion={self.social_build_rate_reunion}. Ask for "
+                "social_build_rate_isolation or social_build_rate_reunion."
+            )
+        return self.social_build_rate_reunion
+
+    def accumulate_social_need(self, need, rate=None):
+        """One step of being alone.
 
         Growth is proportional to the remaining headroom, so need approaches
         its ceiling asymptotically rather than rising linearly into a clip.
         This is the discrete form of dN/dt = k(N_max - N), whose solution is a
         saturating exponential - so the plateau at long isolation is a
         consequence of the update rule, not a separate assumption.
+
+        The rate is an explicit argument rather than an attribute read so that
+        both call sites have to name which one they mean: the pre-episode
+        isolation period and the in-episode gaps share this rule but no longer
+        share a rate. Defaulting to the reunion rate is safe because the only
+        caller that wants the isolation rate, simulate_isolation, passes it.
         """
-        return need + self.social_build_rate * (self.social_need_max - need)
+        if rate is None:
+            rate = self.social_build_rate_reunion
+        return need + rate * (self.social_need_max - need)
 
     def simulate_isolation(self, isolation_duration):
         """Run the prior isolation period rather than looking up its effect.
 
         Uses exactly the same per-step rule that governs social need during the
-        episode, so one parameter (social_build_rate) determines both how need
-        grows while the agent is away from the partner and how much need each
-        isolation condition starts with. There is no second specification that
+        episode, so there is still no second specification of the dynamics that
         could drift out of agreement with the first.
+
+        What it does not share any more is the rate. Until the kb_var branch one
+        number did both jobs, which was right while both described one physical
+        process - need accumulating in an animal that is alone, whether that
+        hour falls before the reunion test or during it. The slide-44 sweep
+        breaks that premise: it asks whether a steeper in-episode drive produces
+        more re-initiation *holding deprivation fixed*. Fused, every arm would
+        also start from a different need (1d would open at 0.71 rather than
+        0.464 at k_b = 0.004) and any change in h_g would be unattributable.
+
+        So this uses social_build_rate_isolation, which is protocol and is never
+        swept, and the gap branch of update_homeostatic_state uses
+        social_build_rate_reunion, which is the independent variable.
         """
         need = self.baseline_social_need
         for _ in range(int(isolation_duration * self.isolation_steps_per_day)):
-            need = self.accumulate_social_need(need)
+            need = self.accumulate_social_need(
+                need, rate=self.social_build_rate_isolation
+            )
         return float(np.clip(need, self.social_need_min, self.social_need_max))
 
     def get_initial_need(self, isolation_duration):
@@ -3103,8 +3160,11 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
             self.total_contact_steps += 1
 
         else:
-            # Same rule as the simulated isolation period before the episode.
-            self.social_need = self.accumulate_social_need(self.social_need)
+            # Same rule as the simulated isolation period before the episode,
+            # but the reunion rate: this is k_b, the swept quantity.
+            self.social_need = self.accumulate_social_need(
+                self.social_need, rate=self.social_build_rate_reunion
+            )
 
             if was_in_contact and self.contact_duration > 0:
                 self.contact_bout_lengths.append(self.contact_duration)

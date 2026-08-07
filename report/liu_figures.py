@@ -156,6 +156,13 @@ def get_args():
         "off its training dynamics; leave unset for the panels.",
     )
     p.add_argument(
+        "--social_build_rate_reunion",
+        type=float,
+        default=None,
+        help="force k_b for the rollout instead of taking it from the "
+        "checkpoint's params.json. Same caveat as --social_satiation_rate.",
+    )
+    p.add_argument(
         "--reuse",
         action="store_true",
         help="replot from the cached rollouts in --out_dir instead of rolling out again",
@@ -973,7 +980,10 @@ def main():
         env_config = apply_trained_env_config(
             env_config,
             args.checkpoint_dir,
-            overrides={"social_satiation_rate": args.social_satiation_rate},
+            overrides={
+                "social_satiation_rate": args.social_satiation_rate,
+                "social_build_rate_reunion": args.social_build_rate_reunion,
+            },
         )
         config["env_config"] = env_config
         env = SocialHomeostasis_fullobs(config=env_config)

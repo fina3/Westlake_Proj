@@ -171,7 +171,8 @@ def main():
     print(f"arena               : {args.height} x {args.width}, partner at {env.partner_pos}")
     print(f"social set point    : {env.social_set_point}")
     print(f"satiation rate      : {env.social_satiation_rate} per contact step")
-    print(f"build rate          : {env.social_build_rate} per isolated step")
+    print(f"build rate (reunion): {env.social_build_rate_reunion} per gap step")
+    print(f"build rate (isolate): {env.social_build_rate_isolation} per pre-episode step")
     print(f"reward scale        : {env.homeostatic_reward_scale}")
     print(f"movement cost       : {env.movement_cost}")
 
@@ -179,7 +180,11 @@ def main():
     # fraction f. Solved the other way, holding the need at its set point
     # demands one particular f, and with the solitude need gone these rates are
     # the only thing in the environment that sets the duty cycle.
-    headroom = env.social_build_rate * (env.social_need_max - env.social_set_point)
+    # The reunion rate, not the isolation one: the duty cycle is an in-episode
+    # property, and the isolation rate only sets where each condition starts.
+    headroom = env.social_build_rate_reunion * (
+        env.social_need_max - env.social_set_point
+    )
     f_ss = headroom / (env.social_satiation_rate + headroom)
     print()
     print(f"steady-state contact fraction implied by the social rates : {f_ss:.3f}")
@@ -244,7 +249,7 @@ def main():
     print(
         "If approach_and_leave shows 1 bout and 'satiated' is late or never,\n"
         "the leave-and-return cycle will not fit in an episode. Either raise\n"
-        "social_satiation_rate / social_build_rate in HOMEOSTASIS_CONFIG\n"
+        "social_satiation_rate / social_build_rate_reunion in HOMEOSTASIS_CONFIG\n"
         "(current_config_xy.py) or raise the episode length via env_config['ts'].\n"
         "Nothing in the environment code needs to change either way."
     )

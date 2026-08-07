@@ -87,7 +87,22 @@ def trained_env_config(ck_path):
 
     with open(hits[0]) as fh:
         env_config = json.load(fh).get("env_config", {})
-    return {k: env_config[k] for k in HOMEOSTASIS_CONFIG if k in env_config}
+    resolved = {k: env_config[k] for k in HOMEOSTASIS_CONFIG if k in env_config}
+
+    # Pre-split checkpoints - which is every run before kb_var, including both
+    # k_s arms and the k_s = 0.01 control - carry only the fused
+    # social_build_rate. That key is no longer in HOMEOSTASIS_CONFIG, so the
+    # filter above drops it and the policy would silently be evaluated at
+    # kb_var's defaults. Mapping it onto both halves is exactly what running
+    # those checkpoints under their own dynamics means, since before the split
+    # one number did both jobs.
+    if "social_build_rate" in env_config and "social_build_rate_reunion" not in env_config:
+        legacy = env_config["social_build_rate"]
+        resolved["social_build_rate_isolation"] = legacy
+        resolved["social_build_rate_reunion"] = legacy
+        print(f"pre-split checkpoint: social_build_rate {legacy} applied to "
+              "both the isolation and reunion rates")
+    return resolved
 
 
 def apply_trained_env_config(env_config, ck_path, overrides=None):
