@@ -185,11 +185,19 @@ def build(data, arms):
                frameon=False, ncol=len(arms), fontsize=9.5, labelcolor=INK_2,
                columnspacing=1.4, handlelength=1.5)
 
-    fig.suptitle("Slower satiation raises contact and cleans up the initiation hazard",
+    fig.suptitle("Slower satiation raises contact; it does not clean up the initiation fit",
                  x=0.045, y=0.985, ha="left", color=INK, fontsize=14)
+    # The checkpoint is in the caption because the fit-quality panel changes
+    # conclusion without it. Read at the control's best-over-4000-iterations
+    # checkpoint, r2 rose monotonically with slower satiation; matched to the
+    # arms' budget the control gains 0.86/0.93/0.93 and the ordering is gone.
+    # A sheet that shows the panel without saying which checkpoint it came from
+    # is one that can be read either way.
+    ckpts = {os.path.basename(str(data[l]["checkpoint"]).rstrip("/")) for l, _ in arms}
+    stamp = ckpts.pop() if len(ckpts) == 1 else "MIXED CHECKPOINTS - not comparable"
     note = ("One seed (101) per arm, 60 episodes per condition, rolled out under each "
-            "arm's own trained dynamics. Bands are 95% CIs. Conditions are drawn at "
-            "equal spacing, not at their true day values.")
+            f"arm's own trained dynamics, all at {stamp}. Bands are 95% CIs. "
+            "Conditions are drawn at equal spacing, not at their true day values.")
     if missing:
         note += ("  Hollow marks: no fittable initiation hazard - "
                  + ", ".join(f"$k_s$={l} at {CONDS[i]}" for i, l in missing)
