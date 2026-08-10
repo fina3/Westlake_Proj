@@ -44,15 +44,39 @@ from overlay_seeds import GRID, INK, INK_2, SURFACE, _style
 CONDS = ["0d", "1d", "3d", "5d"]
 DAYS = [0, 1, 3, 5]
 
-# Sequential by k_s, with the control held at neutral grey: it is the shipped
-# rate every other arm is a departure from, not a third treatment.
-ARM_COLOR = {"0.01": "#8a8a85", "0.005": "#d08b2c", "0.0025": "#a8442a"}
+# The control is held at neutral grey - it is the shipped rate the other arms
+# depart from, not a third treatment - and the rest take the warm ramp in the
+# order given. Assigned by position rather than by a fixed label->colour map,
+# because the control is not always at one end: the k_s ladder brackets it at
+# the top (.01 / .005 / .0025) while the k_b ladder brackets it in the middle
+# (.001 / .002 / .004), and a map keyed by value cannot express that.
+CONTROL_COLOR = "#8a8a85"
+TREATMENT_RAMP = ["#d08b2c", "#a8442a", "#5b7f5a", "#7a4b86"]
 
-DEFAULT_ARMS = [
-    ("0.01", "report/liu_panels_setpoint_seed_101"),
-    ("0.005", "report/liu_panels_ks_0.005"),
-    ("0.0025", "report/liu_panels_ks_0.0025"),
-]
+SWEEPS = {
+    "ks": {
+        "arms": [("0.01", "report/liu_panels_setpoint_seed_101"),
+                 ("0.005", "report/liu_panels_ks_0.005"),
+                 ("0.0025", "report/liu_panels_ks_0.0025")],
+        "control": "0.01",
+        "symbol": "k_s",
+        "out": "report/liu_panels_ks_overlay/11_ks_sweep.png",
+    },
+    "kb": {
+        "arms": [("0.001", "report/liu_panels_kb_0.001"),
+                 ("0.002", "report/liu_panels_kb_0.002"),
+                 ("0.004", "report/liu_panels_kb_0.004")],
+        "control": "0.002",
+        "symbol": "k_{b,reunion}",
+        "out": "report/liu_panels_kb_overlay/11_kb_sweep.png",
+    },
+}
+
+
+def arm_colors(arms, control):
+    ramp = iter(TREATMENT_RAMP)
+    return {label: (CONTROL_COLOR if label == control else next(ramp))
+            for label, _ in arms}
 
 # (summary.json key, axis label, panel title)
 BEHAVIOR = [
@@ -77,7 +101,7 @@ def load(arms):
         path = os.path.join(panel_dir, "summary.json")
         if not os.path.exists(path):
             raise SystemExit(
-                f"missing {path} - run liu_figures.py for the k_s={label} arm first")
+                f"missing {path} - run liu_figures.py for the {label} arm first")
         with open(path) as fh:
             out[label] = json.load(fh)
     return out
@@ -94,7 +118,7 @@ def _day_axis(ax):
     ax.set_xlabel("Isolation condition", color=INK_2, fontsize=9)
 
 
-def behavior_panel(ax, data, arms, metric, ylabel, title):
+def behavior_panel(ax, data, arms, colors, metric, ylabel, title):
     """One line per arm with its 95% CI as a band."""
     for label, _ in arms:
         s = data[label]["summary"]
@@ -104,16 +128,16 @@ def behavior_panel(ax, data, arms, metric, ylabel, title):
         # The band is drawn even where it is thinner than the line: 60 episodes
         # per condition makes most of these intervals invisible, and that
         # tightness is itself the reason the arm ordering can be trusted.
-        ax.fill_between(x, mean - ci, mean + ci, color=ARM_COLOR[label],
+        ax.fill_between(x, mean - ci, mean + ci, color=colors[label],
                         alpha=0.18, lw=0, zorder=2)
-        ax.plot(x, mean, color=ARM_COLOR[label], lw=1.8, marker="o", ms=4.5,
+        ax.plot(x, mean, color=colors[label], lw=1.8, marker="o", ms=4.5,
                 markeredgecolor=SURFACE, markeredgewidth=0.9, zorder=3)
     _day_axis(ax)
     ax.set_ylabel(ylabel, color=INK_2, fontsize=9)
     ax.set_title(title, color=INK, fontsize=10.5, loc="left", pad=8)
 
 
-def hazard_panel(ax, data, arms, getter, ylabel, title):
+def hazard_panel(ax, data, arms, colors, getter, ylabel, title):
     """Fitted initiation-hazard parameters, with unfittable conditions marked.
 
     A gap in a line here is a finding, not a hole in the data: at k_s = 0.0025
@@ -133,7 +157,7 @@ def hazard_panel(ax, data, arms, getter, ylabel, title):
                 continue
             xs.append(i)
             ys.append(getter(fit))
-        ax.plot(xs, ys, color=ARM_COLOR[label], lw=1.8, marker="o", ms=4.5,
+        ax.plot(xs, ys, color=colors[label], lw=1.8, marker="o", ms=4.5,
                 markeredgecolor=SURFACE, markeredgewidth=0.9, zorder=3)
     _day_axis(ax)
     ax.set_ylabel(ylabel, color=INK_2, fontsize=9)
@@ -142,23 +166,24 @@ def hazard_panel(ax, data, arms, getter, ylabel, title):
     lo, hi = ax.get_ylim()
     for i, label in missing:
         ax.scatter([i], [lo + 0.04 * (hi - lo)], s=46, facecolor="none",
-                   edgecolor=ARM_COLOR[label], linewidth=1.4, zorder=4)
+                   edgecolor=colors[label], linewidth=1.4, zorder=4)
     ax.set_ylim(lo, hi)
     return missing
 
 
-def build(data, arms):
+def build(data, arms, cfg):
+    colors, sym, control = cfg["colors"], cfg["symbol"], cfg["control"]
     fig, axes = plt.subplots(2, 4, figsize=(17.0, 8.6), facecolor=SURFACE)
     fig.subplots_adjust(hspace=0.44, wspace=0.30)
 
     for ax, (metric, ylabel, title) in zip(axes[0], BEHAVIOR):
-        behavior_panel(ax, data, arms, metric, ylabel, title)
+        behavior_panel(ax, data, arms, colors, metric, ylabel, title)
 
     # Every hazard panel reports the same unfittable cells, so collapse them:
     # the caption names each one once, not once per panel that drew it hollow.
     missing = []
     for ax, (getter, ylabel, title) in zip(axes[1], HAZARD):
-        for cell in hazard_panel(ax, data, arms, getter, ylabel, title):
+        for cell in hazard_panel(ax, data, arms, colors, getter, ylabel, title):
             if cell not in missing:
                 missing.append(cell)
 
@@ -170,7 +195,7 @@ def build(data, arms):
     for label, _ in arms:
         by_cond = data[label]["hazard"]["by_condition"]
         counts = [float(sum(by_cond[c]["bins"]["init"]["events"])) for c in CONDS]
-        ax.plot(range(len(CONDS)), counts, color=ARM_COLOR[label], lw=1.8,
+        ax.plot(range(len(CONDS)), counts, color=colors[label], lw=1.8,
                 marker="o", ms=4.5, markeredgecolor=SURFACE,
                 markeredgewidth=0.9, zorder=3)
     _day_axis(ax)
@@ -178,15 +203,14 @@ def build(data, arms):
     ax.set_ylabel("initiation events (60 episodes)", color=INK_2, fontsize=9)
     ax.set_title("Events behind each fit", color=INK, fontsize=10.5, loc="left", pad=8)
 
-    handles = [plt.Line2D([], [], color=ARM_COLOR[l], lw=2.6,
-                          label=f"$k_s$ = {l}" + (" (control)" if l == "0.01" else ""))
+    handles = [plt.Line2D([], [], color=colors[l], lw=2.6,
+                          label=f"${sym}$ = {l}" + (" (control)" if l == control else ""))
                for l, _ in arms]
     fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(0.995, 0.985),
                frameon=False, ncol=len(arms), fontsize=9.5, labelcolor=INK_2,
                columnspacing=1.4, handlelength=1.5)
 
-    fig.suptitle("Slower satiation raises contact; it does not clean up the initiation fit",
-                 x=0.045, y=0.985, ha="left", color=INK, fontsize=14)
+    fig.suptitle(cfg["title"], x=0.045, y=0.985, ha="left", color=INK, fontsize=14)
     # The checkpoint is in the caption because the fit-quality panel changes
     # conclusion without it. Read at the control's best-over-4000-iterations
     # checkpoint, r2 rose monotonically with slower satiation; matched to the
@@ -200,33 +224,46 @@ def build(data, arms):
             "Conditions are drawn at equal spacing, not at their true day values.")
     if missing:
         note += ("  Hollow marks: no fittable initiation hazard - "
-                 + ", ".join(f"$k_s$={l} at {CONDS[i]}" for i, l in missing)
+                 + ", ".join(f"${sym}$={l} at {CONDS[i]}" for i, l in missing)
                  + " stays in contact, so no bin clears the at-risk floor.")
     fig.text(0.045, 0.942, note, ha="left", color=INK_2, fontsize=9.5)
     return fig
 
 
+TITLES = {
+    "ks": "Slower satiation raises contact; it does not clean up the initiation fit",
+    "kb": "Faster reunion rebuild raises the initiation hazard at every condition",
+}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--sweep", choices=sorted(SWEEPS), default="ks",
+                   help="which sweep to draw; selects arms, control and symbol")
     p.add_argument("--arms", type=str, nargs="+", default=None,
-                   help="label=panel_dir pairs, ordered; default is the k_s sweep")
-    p.add_argument("--out", type=str,
-                   default="report/liu_panels_ks_overlay/11_ks_sweep.png")
+                   help="label=panel_dir pairs, ordered; overrides --sweep's arms")
+    p.add_argument("--control", type=str, default=None,
+                   help="label of the reference arm, drawn grey; overrides --sweep's")
+    p.add_argument("--out", type=str, default=None)
     args = p.parse_args()
 
-    if args.arms:
-        arms = [tuple(a.split("=", 1)) for a in args.arms]
-    else:
-        arms = DEFAULT_ARMS
-    for label, _ in arms:
-        if label not in ARM_COLOR:
-            raise SystemExit(f"no colour for arm '{label}' - add it to ARM_COLOR")
+    spec = SWEEPS[args.sweep]
+    arms = [tuple(a.split("=", 1)) for a in args.arms] if args.arms else spec["arms"]
+    control = args.control or spec["control"]
+    if control not in {label for label, _ in arms}:
+        raise SystemExit(f"control '{control}' is not one of the arms")
+    if len(arms) > len(TREATMENT_RAMP) + 1:
+        raise SystemExit(f"only {len(TREATMENT_RAMP) + 1} arms have colours")
+
+    cfg = {"colors": arm_colors(arms, control), "control": control,
+           "symbol": spec["symbol"], "title": TITLES[args.sweep]}
+    out = args.out or spec["out"]
 
     data = load(arms)
-    fig = build(data, arms)
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    fig.savefig(args.out, dpi=170, bbox_inches="tight", facecolor=SURFACE)
-    print(f"wrote {args.out}")
+    fig = build(data, arms, cfg)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    fig.savefig(out, dpi=170, bbox_inches="tight", facecolor=SURFACE)
+    print(f"wrote {out}")
 
 
 if __name__ == "__main__":
