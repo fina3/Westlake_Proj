@@ -1,5 +1,4 @@
-"""Publish rendered panel PNGs and their summary scalars to TensorBoard, one
-run per panel directory.
+"""Publish rendered panel PNGs to TensorBoard, one run per panel directory.
 
 liu_figures.py writes its own image summaries, but only to a single --logdir,
 and it deletes stale event files there on start. Running it for several seeds
@@ -11,26 +10,31 @@ This republishes from the PNGs already on disk - no rollouts are re-run - into
 one run directory per source, so TensorBoard's run selector becomes the seed
 selector.
 
-Alongside the images it publishes summary.json as scalars. A PNG is one arm's
-answer and cannot be overlaid on another's, so comparing a sweep meant reading
-numbers out of several summary.json files by hand. As scalars the comparison is
-the run selector: tick the three k_s arms and every metric draws three lines.
+What this deliberately does NOT publish is the per-condition summary numbers as
+scalars. That was tried and reverted. A panel summarises one checkpoint rolled
+out per condition, so each series has exactly four values, at deprivation days
+0, 1, 3 and 5. Putting those on TensorBoard's step axis reads as a time series
+and is not one: the axis draws ticks at 0.5 and 1.5 where no data exists, the
+segments between the four vertices are interpolation, and every affordance
+built around step - smoothing, the step readout, wall-time - is meaningless or
+actively misleading. Four points against an unevenly spaced categorical axis is
+a table or a static sheet; report/ks_sweep_figure.py is the sheet.
 
-The step axis for those scalars is deprivation days, not training iteration.
-Days are the independent variable every panel is read against, and the runs
-being compared are single checkpoints, so there is no iteration axis to plot.
-Consequence worth knowing at the UI: these scalars share a step axis with
-nothing else, and pointing TensorBoard at both this root and a trial directory
-puts "step 5" = 5 days on the same slider as "step 5" = iteration 5.
+The per-bin hazard curves stay, because their step axis is time from reunion in
+episode steps - a genuine within-episode series with twelve bins, where the
+slider means what it usually means.
 
-The per-bin hazard curves go in as their own series stepped by time from
-reunion, which is a genuine within-episode axis - that is the one place here
-where the step slider means what it usually means.
+Training curves are a separate thing entirely and are NOT here: RLlib already
+writes them, per condition and per iteration, into each trial directory. Point
+TensorBoard at those directly, on another port so the two step axes never share
+a slider:
+
+    tensorboard --port 6007 --logdir_spec ks_0.01=<trial dir>,ks_0.005=<trial dir>
 
 Usage:
     python report/tb_publish.py                       # every report/liu_panels* dir
     python report/tb_publish.py --dirs report/liu_panels_overlay
-    python report/tb_publish.py --no_scalars          # images only, as before
+    python report/tb_publish.py --no_scalars          # images only, no hazard curves
 """
 
 import argparse
@@ -45,10 +49,6 @@ from torch.utils.tensorboard import SummaryWriter
 # report/liu_panels -> "baseline"; report/liu_panels_seed_101 -> "seed_101".
 BASELINE_RUN = "baseline"
 
-# summary.json keys its conditions "0d", "1d", ... ; the integer is the step.
-def _days(cond):
-    return int(cond.rstrip("d"))
-
 
 def run_name(panel_dir):
     base = os.path.basename(os.path.normpath(panel_dir))
@@ -57,24 +57,17 @@ def run_name(panel_dir):
 
 
 def write_scalars(writer, summary):
-    """summary.json -> scalars stepped by deprivation days. Returns tags written.
+    """summary.json -> the hazard curves, stepped by time from reunion.
 
-    Skips rather than imputes where a fit is absent: at k_s = 0.0025 the 5d arm
-    withdraws so rarely that no hazard bin clears the at-risk floor, and
-    liu_figures records that as a null fit. A zero there would read as "tau
-    collapsed to nothing" - the opposite of the truth, which is that the agent
-    stayed in contact.
+    Only the curves. The per-condition summary numbers are four values against
+    an unevenly spaced categorical axis and belong on a sheet, not a step
+    slider - see the module docstring.
+
+    Reports fits it could not find rather than passing over them: at
+    k_s = 0.0025 the 5d arm stays in contact so persistently that no bin clears
+    the at-risk floor, which is a result about that arm and not a missing file.
     """
     tags, skipped = set(), []
-    for cond, metrics in summary.get("summary", {}).items():
-        for metric, stat in metrics.items():
-            tag = f"behavior/{metric}"
-            writer.add_scalar(tag, stat["mean"], global_step=_days(cond))
-            tags.add(tag)
-            # The CI is the reason to trust or discount a gap between arms, so
-            # it travels with the mean rather than living only in the JSON.
-            writer.add_scalar(f"behavior_ci95/{metric}", stat["ci95"],
-                              global_step=_days(cond))
 
     # Two writers produce these files. liu_figures.py nests the hazard under
     # "hazard" and names its bin arrays at_risk_steps/hazard; pooled_seeds.py
@@ -84,33 +77,16 @@ def write_scalars(writer, summary):
     by_condition = summary.get("hazard", {}).get("by_condition") \
         or summary.get("by_condition", {})
     for cond, entry in by_condition.items():
-        day = _days(cond)
-        init = entry.get("initiation")
-        if init is None:
+        if entry.get("initiation") is None:
             skipped.append(f"{cond} initiation fit")
-        else:
-            for key in ("tau", "r2", "floor", "amp"):
-                writer.add_scalar(f"hazard_init/{key}", init[key], global_step=day)
-                tags.add(f"hazard_init/{key}")
-        term = entry.get("termination")
-        if term is None:
+        if entry.get("termination") is None:
             skipped.append(f"{cond} termination fit")
-        else:
-            for key in ("slope_per_100", "intercept"):
-                writer.add_scalar(f"hazard_term/{key}", term[key], global_step=day)
-                tags.add(f"hazard_term/{key}")
 
-        # Event counts are how you tell a clean fit from one with nothing under
-        # it: 64 initiations over 60 episodes is a different claim than 238.
         bins = entry.get("bins", {})
         for kind in ("init", "term"):
             if kind not in bins:
                 continue
             b = bins[kind]
-            writer.add_scalar(f"hazard_events/{kind}",
-                              float(sum(b["events"])), global_step=day)
-            tags.add(f"hazard_events/{kind}")
-            # The curve itself, on its own within-episode step axis.
             curve = b["hazard"] if "hazard" in b else b["h"]
             curve_tag = f"hazard_curve_{kind}/{cond}"
             for center, h in zip(b["center"], curve):
@@ -162,7 +138,7 @@ def main():
                    help="panel dirs; default is every report/liu_panels* with PNGs")
     p.add_argument("--tb_root", type=str, default="results/tb")
     p.add_argument("--no_scalars", action="store_true",
-                   help="publish panel images only, skipping summary.json scalars")
+                   help="publish panel images only, skipping the hazard curves")
     args = p.parse_args()
 
     dirs = args.dirs or sorted(d for d in glob.glob("report/liu_panels*") if os.path.isdir(d))
@@ -174,7 +150,7 @@ def main():
             continue
         name, n, n_tags, skipped, logdir = got
         published.append(name)
-        print(f"{name:<22} {n:>2} panels  {n_tags:>2} scalar tags -> {logdir}")
+        print(f"{name:<22} {n:>2} panels  {n_tags:>2} curve tags -> {logdir}")
         # Surfaced, not silent: an arm missing a fit is a result about that arm.
         for s in skipped:
             print(f"{'':<22} no fit: {s}")
