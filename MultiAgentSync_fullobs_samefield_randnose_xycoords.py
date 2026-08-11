@@ -2852,6 +2852,40 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
             "social_build_rate_reunion", _legacy_build_rate
         )
         self.social_satiation_rate = config.get("social_satiation_rate", 0.005)
+        # Diminishing satiation during prolonged contact, the slide-57 change:
+        #
+        #     k_s,eff = k_s * exp(-l_t / K)
+        #
+        # where l_t is the number of steps already spent in the *current*
+        # contact bout and K is this decay scale. None - the default and every
+        # run before 2026-08-12 - means the flat decrement, unchanged.
+        #
+        # Why it should move the termination hazard. Under a flat k_s a bout can
+        # remove unlimited need, so one long bout regulates any condition and
+        # the only thing that ever pushes the agent out is overshooting the set
+        # point. Under decay a single bout can remove at most
+        #
+        #     k_s / (1 - exp(-1/K))  ~=  k_s * K
+        #
+        # no matter how long it lasts - 0.26 at K = 25, 0.51 at K = 50, 1.0 at
+        # K = 100 for k_s = 0.01. The 5d condition has to shed 0.692, so at the
+        # short scales it *cannot* regulate without leaving and returning: the
+        # clock resets to zero on any gap, which restores the full rate. That
+        # makes withdrawal instrumental rather than merely a response to
+        # overshoot, and it should show up as a termination hazard that rises
+        # with time in contact instead of the flat one the deck reports.
+        self.social_satiation_decay_scale = config.get(
+            "social_satiation_decay_scale", None
+        )
+        if (
+            self.social_satiation_decay_scale is not None
+            and self.social_satiation_decay_scale <= 0
+        ):
+            raise ValueError(
+                "social_satiation_decay_scale is a time constant in steps and "
+                f"must be > 0, got {self.social_satiation_decay_scale!r}. Pass "
+                "None for the flat satiation rate."
+            )
         # Social need after zero isolation, and how many environment steps one
         # "day" of prior isolation corresponds to. Together with the build rate
         # these determine the initial need for every condition - there is no
@@ -3177,12 +3211,28 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         task uses for the nose poke and the water port."""
         return self.agent1_pos == self.agent2_pos
 
+    def effective_satiation_rate(self):
+        """k_s for the contact step about to be taken.
+
+        Read before contact_duration is incremented, so the first step of a
+        bout satiates at the full rate (l_t = 0) and the decay describes time
+        *already* spent in contact. Any gap resets contact_duration to 0, so
+        the rate a returning agent gets is the undecayed one - that reset is
+        what the sweep is about.
+        """
+        if self.social_satiation_decay_scale is None:
+            return self.social_satiation_rate
+        return float(
+            self.social_satiation_rate
+            * np.exp(-self.contact_duration / self.social_satiation_decay_scale)
+        )
+
     def update_homeostatic_state(self):
         was_in_contact = self.is_in_contact
         self.is_in_contact = self.detect_contact()
 
         if self.is_in_contact:
-            self.social_need -= self.social_satiation_rate
+            self.social_need -= self.effective_satiation_rate()
 
             if not was_in_contact and self.gap_duration > 0:
                 self.gap_lengths.append(self.gap_duration)

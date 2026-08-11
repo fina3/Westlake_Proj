@@ -111,6 +111,17 @@ def get_args():
         "initial need means and must stay equal across arms.",
     )
     parser.add_argument(
+        "--social_satiation_decay_scale",
+        type=float,
+        default=None,
+        help="K in k_s,eff = k_s * exp(-l_t / K), where l_t is time already "
+        "spent in the current contact bout. Omit for the flat satiation rate "
+        "every run before 2026-08-12 used (HOMEOSTASIS_CONFIG: None). The "
+        "slide-57 sweep passes 25 / 50 / 100, which cap a single bout at "
+        "0.26 / 0.51 / 1.01 of need against a 5d deprivation of 0.692. The "
+        "clock resets on any gap, so leaving restores the full rate.",
+    )
+    parser.add_argument(
         "--isolation_schedule",
         type=str,
         choices=["random", "cycle"],

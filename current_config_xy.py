@@ -57,6 +57,19 @@ HOMEOSTASIS_CONFIG = {
     # other arms on the command line (train.py --social_satiation_rate), so the
     # control arm is still exactly what this file describes.
     "social_satiation_rate": 0.01,
+    # K in k_s,eff = k_s * exp(-l_t / K), the slide-57 diminishing-satiation
+    # change: l_t is time already spent in the current contact bout, and the
+    # clock resets on any gap. None is the flat decrement every run so far used,
+    # so this file remains the control arm; the sweep passes 25 / 50 / 100 on
+    # the command line (train.py --social_satiation_decay_scale).
+    #
+    # The scale is what caps a single bout: total need removable in one bout is
+    # k_s/(1 - exp(-1/K)) = 0.26 / 0.51 / 1.01 at those three values against a
+    # 5d deprivation of 0.692 to shed, so K = 25 forces at least three bouts,
+    # K = 50 two, and K = 100 leaves one long bout just sufficient. That ladder
+    # is the point: it brackets the threshold where withdrawal stops being a
+    # response to overshoot and becomes the only way to keep regulating.
+    "social_satiation_decay_scale": None,
     # Prior isolation is simulated with the build rate above rather than looked
     # up, so these two values plus social_build_rate fix the initial need of
     # every isolation condition.
@@ -181,7 +194,11 @@ def get_config(args):
         # says". social_build_rate_isolation is absent on purpose: it is
         # protocol, and a flag for it would invite the confound the split exists
         # to remove.
-        for key in ("social_satiation_rate", "social_build_rate_reunion"):
+        for key in (
+            "social_satiation_rate",
+            "social_build_rate_reunion",
+            "social_satiation_decay_scale",
+        ):
             value = getattr(args, key, None)
             if value is not None:
                 env_config[key] = float(value)

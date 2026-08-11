@@ -19,6 +19,8 @@ about the results depends on this choice.
         --results_root ./results/ks_sweep   # arm x seed, still one at a time
     python run_seeds.py --kb 0.001 0.002 0.004 --seeds 101 \
         --results_root ./results/kb_sweep   # the slide-44 build-rate sweep
+    python run_seeds.py --kdecay 25 50 100 --seeds 101 \
+        --results_root ./results/kdecay_sweep   # slide 57, diminishing satiation
 
 --results_root has no useful default for a new experiment: it still points at
 the tree of whichever sweep was run last, so pass it explicitly.
@@ -56,6 +58,15 @@ def parse_args():
         help="k_b arms to sweep (social_build_rate_reunion), same layout under "
         "kb_<value>/. Mutually exclusive with --ks: sweeping both at once "
         "would confound the two rates.",
+    )
+    p.add_argument(
+        "--kdecay",
+        type=float,
+        nargs="+",
+        default=None,
+        help="K arms to sweep (social_satiation_decay_scale) under K_<value>/, "
+        "the slide-57 diminishing-satiation experiment. Mutually exclusive "
+        "with --ks and --kb: K only means anything relative to a fixed k_s.",
     )
     p.add_argument(
         "--results_root",
@@ -113,15 +124,21 @@ def main():
 
     # Before detaching, or the message lands in runner.log where nobody is
     # looking and the shell reports a clean exit.
-    if args.ks and args.kb:
-        sys.exit("--ks and --kb are mutually exclusive: sweeping the satiation "
-                 "and build rates together confounds them.")
+    SWEEPS = (
+        ("ks", "--social_satiation_rate", args.ks),
+        ("kb", "--social_build_rate_reunion", args.kb),
+        ("K", "--social_satiation_decay_scale", args.kdecay),
+    )
+    requested = [s for s in SWEEPS if s[2]]
+    if len(requested) > 1:
+        sys.exit("sweep one parameter at a time - "
+                 f"{', '.join(s[0] for s in requested)} were all given. Varying "
+                 "two of them together confounds them.")
 
     # One arm of None means "run at the config's rates", and keeps the flat
     # <results_root>/seed_<n>/ layout every earlier sweep used.
-    swept_flag = "--social_satiation_rate" if args.ks else "--social_build_rate_reunion"
-    swept_prefix = "ks" if args.ks else "kb"
-    arms = args.ks or args.kb or [None]
+    swept_prefix, swept_flag, arms = requested[0] if requested else (
+        "kb", "--social_build_rate_reunion", [None])
 
     os.makedirs(args.results_root, exist_ok=True)
 

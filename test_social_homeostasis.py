@@ -842,3 +842,182 @@ def test_omitting_every_flag_reproduces_the_inherited_config():
     for key, value in PPO_CONFIG.items():
         assert config[key] == value, f"{key} drifted from the inherited default"
     assert env_config["isolation_schedule"] == "random"
+    assert env_config["social_satiation_decay_scale"] is None
+
+
+# --------------------------------------------------------------------- #
+# diminishing satiation during prolonged contact (slide 57)             #
+# --------------------------------------------------------------------- #
+
+DECAY_ARMS = (25.0, 50.0, 100.0)
+
+
+def bout_budget(k_s, K):
+    """Need removable by one unbroken bout: sum of k_s exp(-l/K) over l >= 0."""
+    return k_s / (1.0 - np.exp(-1.0 / K))
+
+
+def test_satiation_decay_is_off_by_default():
+    """Every checkpoint in results/ was trained flat. The default has to stay
+    None or the whole corpus silently stops being comparable."""
+    env = make_env()
+    assert env.social_satiation_decay_scale is None
+    assert HOMEOSTASIS_CONFIG["social_satiation_decay_scale"] is None
+    assert env.effective_satiation_rate() == pytest.approx(env.social_satiation_rate)
+
+
+def test_decay_scale_rejects_non_positive_values():
+    """K is a time constant in steps. Zero divides, negative inverts the sign of
+    the decay and makes satiation grow without bound."""
+    for bad in (0, -25):
+        with pytest.raises(ValueError, match="social_satiation_decay_scale"):
+            make_env(social_satiation_decay_scale=bad)
+
+
+def test_first_contact_step_satiates_at_the_full_rate():
+    """l_t is time *already* spent in contact, so the bout opens undecayed. If
+    the increment happened first, every arm would lose its first step's worth of
+    satiation and the arms would differ in initial slope for no reason."""
+    for K in DECAY_ARMS:
+        env = shipped_env(social_satiation_decay_scale=K)
+        place_agent_in_contact(env)
+        before = env.social_need
+        env.update_homeostatic_state()
+        assert env.social_need == pytest.approx(
+            before - env.social_satiation_rate, abs=1e-12
+        )
+
+
+def test_effective_rate_decays_with_time_in_contact():
+    for K in DECAY_ARMS:
+        env = shipped_env(social_satiation_decay_scale=K)
+        place_agent_in_contact(env)
+        for step in range(40):
+            expected = env.social_satiation_rate * np.exp(-step / K)
+            assert env.effective_satiation_rate() == pytest.approx(expected, abs=1e-12)
+            env.update_homeostatic_state()
+
+
+def test_leaving_resets_the_satiation_clock():
+    """The reset is the mechanism under test: if a gap did not restore the full
+    rate there would be nothing to gain by withdrawing, and the sweep would be
+    measuring a plain satiation slowdown instead."""
+    K = 25.0
+    env = shipped_env(social_satiation_decay_scale=K)
+    place_agent_in_contact(env)
+    for _ in range(20):
+        env.update_homeostatic_state()
+    assert env.effective_satiation_rate() == pytest.approx(
+        env.social_satiation_rate * np.exp(-20 / K), abs=1e-12
+    )
+
+    place_agent_far_from_partner(env)
+    env.update_homeostatic_state()
+    assert env.contact_duration == 0
+
+    place_agent_in_contact(env)
+    assert env.effective_satiation_rate() == pytest.approx(
+        env.social_satiation_rate, abs=1e-12
+    )
+
+
+def maximal_bout(K, days=5, **overrides):
+    """Social need left after a whole episode of unbroken contact."""
+    env = shipped_env(social_satiation_decay_scale=K, **overrides)
+    env.social_need = env.get_initial_need(days)
+    start = env.social_need
+    place_agent_in_contact(env)
+    for _ in range(300):
+        env.update_homeostatic_state()
+    return env, start, start - env.social_need
+
+
+def test_one_bout_removes_the_geometric_sum_and_no_more():
+    for K in DECAY_ARMS:
+        env, start, removed = maximal_bout(K)
+        horizon = env.social_satiation_rate * (
+            (1.0 - np.exp(-300.0 / K)) / (1.0 - np.exp(-1.0 / K))
+        )
+        # Clipped at the floor, so an arm whose budget exceeds the starting
+        # need removes the need rather than the budget.
+        expected = min(horizon, start - env.social_need_min)
+        assert removed == pytest.approx(expected, abs=1e-3)
+        assert removed <= bout_budget(env.social_satiation_rate, K) + 1e-9
+
+
+def test_the_ladder_brackets_the_single_bout_threshold():
+    """Why 25 / 50 / 100 and not three arbitrary numbers: against the 0.692 the
+    5d condition has to shed, the two short scales make one bout provably
+    insufficient and the long one leaves it just enough. If every arm could
+    still regulate in one bout the sweep would have nothing to detect."""
+    for K in (25.0, 50.0):
+        env, _, _ = maximal_bout(K)
+        assert env.social_need > env.social_set_point, (
+            f"K={K:g} must leave the 5d condition unregulated after one bout"
+        )
+
+    env, _, _ = maximal_bout(100.0)
+    assert env.social_need < env.social_set_point
+
+
+def test_flat_control_regulates_in_a_single_bout():
+    """The contrast the sweep is read against: undecayed, one bout is enough."""
+    env = shipped_env()
+    env.social_need = env.get_initial_need(5)
+    place_agent_in_contact(env)
+    for _ in range(300):
+        env.update_homeostatic_state()
+    assert env.social_need == pytest.approx(env.social_need_min)
+
+
+def test_decay_does_not_move_the_initial_need_ladder():
+    """Same requirement as the k_b split: prior isolation is protocol. Satiation
+    plays no part in simulate_isolation, so every arm must open identically."""
+    for K in DECAY_ARMS:
+        env = shipped_env(social_satiation_decay_scale=K)
+        for days, expected in SHIPPED_INITIAL_NEED.items():
+            assert env.get_initial_need(days) == pytest.approx(expected, abs=1e-3)
+
+
+def test_decay_does_not_touch_the_gap_branch():
+    """Need rebuilds at k_b while apart, decayed arm or not."""
+    for K in DECAY_ARMS:
+        env = shipped_env(social_satiation_decay_scale=K)
+        place_agent_far_from_partner(env)
+        before = env.social_need
+        env.update_homeostatic_state()
+        expected = before + env.social_build_rate_reunion * (
+            env.social_need_max - before
+        )
+        assert env.social_need == pytest.approx(expected, abs=1e-9)
+
+
+def test_decay_scale_reaches_env_config_from_the_command_line():
+    """The sweep passes K on the command line so params.json records it and the
+    rollout scripts restore it. A flag that stopped at argparse would render
+    every arm through the control's dynamics."""
+    from types import SimpleNamespace
+
+    from current_config_xy import get_config
+
+    args = SimpleNamespace(
+        condition="SocialHomeostasis_fullobs",
+        coop_window=2,
+        randomize_loc=True,
+        randomize_miss=False,
+        l2_curr=0.01,
+        l2_inp=0,
+        num_gpus=0,
+        seed=101,
+        social_satiation_rate=None,
+        social_build_rate_reunion=None,
+        social_satiation_decay_scale=25.0,
+        isolation_schedule=None,
+        gae_lambda=None,
+        entropy_coeff=None,
+        num_sgd_iter=None,
+        train_batch_size=None,
+        grad_clip=None,
+    )
+    _, env_config = get_config(args)
+    assert env_config["social_satiation_decay_scale"] == pytest.approx(25.0)
