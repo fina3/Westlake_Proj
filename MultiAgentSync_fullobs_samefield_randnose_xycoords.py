@@ -2867,6 +2867,29 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         # other than "stay", so hovering is cheaper than pacing.
         self.movement_cost = config.get("movement_cost", 0.01)
 
+        # How each episode picks its isolation condition.
+        #
+        #   "random" - random.choice over ISOLATION_CONDITIONS. The shipped
+        #     behaviour and the default, so every run before 2026-08-10
+        #     reproduces exactly.
+        #   "cycle"  - deterministic round robin 0/1/3/5. Same marginal
+        #     distribution, but a training batch of 13 episodes then holds
+        #     3-4 of each condition instead of a multinomial draw that can
+        #     leave a condition out entirely. Pure variance reduction: it
+        #     costs nothing and changes no rate.
+        #
+        # The four conditions have very different return profiles (initial
+        # need 0.200 / 0.464 / 0.759 / 0.892), so an unbalanced batch tilts
+        # the gradient toward whichever conditions it happened to draw.
+        self.isolation_schedule = config.get("isolation_schedule", "random")
+        if self.isolation_schedule not in ("random", "cycle"):
+            raise ValueError(
+                f"isolation_schedule must be 'random' or 'cycle', "
+                f"got {self.isolation_schedule!r}"
+            )
+        # Survives reset() on purpose - the cycle runs across episodes.
+        self._isolation_cycle_index = 0
+
         self.observation_space = Dict(
             {
                 # Absolute positions, as Discrete like the cooperative task.
@@ -2896,6 +2919,11 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
 
         # Reset env.
         self.reset()
+        # That constructor reset consumed the first slot of the cycle. Rewind
+        # it, so the first episode an agent actually trains on is condition 0
+        # and episode i is always ISOLATION_CONDITIONS[i % 4]. No effect under
+        # the default "random" schedule.
+        self._isolation_cycle_index = 0
 
     # ------------------------------------------------------------------ #
     # reset                                                              #
@@ -3029,7 +3057,13 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         return self.simulate_isolation(isolation_duration)
 
     def reset_homeostatic_state(self):
-        self.isolation_duration = random.choice(ISOLATION_CONDITIONS)
+        if self.isolation_schedule == "cycle":
+            self.isolation_duration = ISOLATION_CONDITIONS[
+                self._isolation_cycle_index % len(ISOLATION_CONDITIONS)
+            ]
+            self._isolation_cycle_index += 1
+        else:
+            self.isolation_duration = random.choice(ISOLATION_CONDITIONS)
         self.initial_social_need = self.get_initial_need(self.isolation_duration)
 
         self.social_need = float(self.initial_social_need)

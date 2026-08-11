@@ -89,6 +89,61 @@ HOMEOSTASIS_CONFIG = {
     "social_error_weight": 1.0,
     "homeostatic_reward_scale": 20.0,
     "movement_cost": 0.01,
+    # "random" (shipped) or "cycle". See the env's __init__ for why the
+    # deterministic round robin is the lower-variance option at equal cost.
+    "isolation_schedule": "random",
+}
+
+
+# PPO optimisation. Until 2026-08-10 this file set none of these, so every run
+# silently inherited RLlib 2.2.0's PPO defaults AND params.json recorded none
+# of them - a trial could not be described from its own artefacts. The values
+# below are exactly those defaults, so writing them out changes no behaviour;
+# it only makes a run self-documenting. Verify with:
+#
+#     python train.py --condition SocialHomeostasis_fullobs --seed 101 \
+#         --train_iter 3 --num_gpus 0 --output_dir ./results/_verify
+#
+# which must reproduce episode_reward_mean -3.860 / -4.135 / -4.055.
+#
+# Three of these are known-questionable and are the ones train.py exposes as
+# flags. They are NOT changed here, because every run in results/ was produced
+# under them and flipping a default would silently split the corpus. See
+# report/HYPERPARAMETERS.md for the evidence and the recommended settings.
+PPO_CONFIG = {
+    # --- batch and update structure ---
+    "train_batch_size": 4000,  # env steps per training iteration (~13.3 episodes)
+    "sgd_minibatch_size": 128,
+    "num_sgd_iter": 30,  # QUESTIONABLE: 30 epochs over a 4k batch is aggressive
+    # --- optimiser ---
+    "lr": 5e-5,
+    "grad_clip": None,  # none, despite an ungated ReLU RNN
+    # --- returns and advantages ---
+    "gamma": 0.99,
+    "lambda": 1.0,  # QUESTIONABLE: GAE lambda=1 is pure Monte Carlo, no
+    # variance reduction beyond the baseline subtraction
+    # --- PPO surrogate ---
+    "clip_param": 0.3,
+    "kl_coeff": 0.2,
+    "kl_target": 0.01,
+    # --- value function ---
+    "vf_loss_coeff": 1.0,
+    "vf_clip_param": 10.0,  # squared error is CLAMPED here, so samples with
+    # |V - target| > 3.16 contribute no value gradient
+    # --- exploration ---
+    "entropy_coeff": 0.0,  # QUESTIONABLE: entropy collapses 1.60 -> 0.04 by
+    # iteration ~200 and stays there for the remaining 95% of training
+}
+
+# Maps a train.py argument name onto the PPO config key it overrides. Kept
+# separate because "lambda" is a Python keyword and cannot be an argparse dest,
+# so the flag is --gae_lambda.
+PPO_ARG_TO_KEY = {
+    "gae_lambda": "lambda",
+    "entropy_coeff": "entropy_coeff",
+    "num_sgd_iter": "num_sgd_iter",
+    "train_batch_size": "train_batch_size",
+    "grad_clip": "grad_clip",
 }
 
 
@@ -130,6 +185,9 @@ def get_config(args):
             value = getattr(args, key, None)
             if value is not None:
                 env_config[key] = float(value)
+        schedule = getattr(args, "isolation_schedule", None)
+        if schedule is not None:
+            env_config["isolation_schedule"] = schedule
     ENV_CLASSES = {
         "MultiAgentSync_fullobs": MultiAgentSync_fullobs,
         "MultiAgentSing_fullobs": MultiAgentSing_fullobs,
@@ -160,6 +218,17 @@ def get_config(args):
         return f"policy{id}"
 
     seed = resolve_seed(args)
+
+    # Explicit PPO block, with any command-line overrides folded in. Written
+    # into the trial config (and so into params.json) whether or not it was
+    # overridden, so every run records the optimiser it actually used.
+    ppo_config = dict(PPO_CONFIG)
+    ppo_overrides = {}
+    for arg_name, config_key in PPO_ARG_TO_KEY.items():
+        value = getattr(args, arg_name, None)
+        if value is not None:
+            ppo_config[config_key] = value
+            ppo_overrides[config_key] = value
 
     config = {
         "env": env_class,
@@ -226,9 +295,16 @@ def get_config(args):
             "callbacks": SocialCallbacks if is_social else CustomCallbacks,
         }
     )
+    config.update(ppo_config)
 
     print()
     print(f"seed = {seed}   (reproduce this exact run with --seed {seed})")
+    if ppo_overrides:
+        print(f"PPO overrides: {ppo_overrides}")
+    else:
+        print("PPO: inherited defaults (no overrides)")
+    if is_social:
+        print(f"isolation_schedule = {env_config['isolation_schedule']}")
     print(f"agent1 is now mapped to {policy_mapping_fn('agent1')}")
     print(f"agent2 is now mapped to {policy_mapping_fn('agent2')}")
     return config, env_config

@@ -699,3 +699,146 @@ def test_control_arm_reproduces_the_shipped_duty_cycle():
     )
     f_implied = headroom / (env.social_satiation_rate + headroom)
     assert f_implied == pytest.approx(0.138, abs=0.001)
+
+
+# --------------------------------------------------------------------- #
+# isolation schedule and the explicit PPO block                         #
+# --------------------------------------------------------------------- #
+
+
+def test_isolation_schedule_defaults_to_random():
+    """The shipped behaviour has to survive: every run in results/ used it."""
+    env = make_env()
+    assert env.isolation_schedule == "random"
+    assert HOMEOSTASIS_CONFIG["isolation_schedule"] == "random"
+
+
+def test_isolation_schedule_rejects_unknown_values():
+    with pytest.raises(ValueError, match="isolation_schedule"):
+        make_env(isolation_schedule="stratified")
+
+
+def test_cycle_schedule_walks_the_conditions_in_order():
+    """One pass of the cycle is exactly ISOLATION_CONDITIONS, in order."""
+    env = make_env(isolation_schedule="cycle")
+    # make_env already called reset() once, which consumed the first slot.
+    seen = [env.isolation_duration]
+    for _ in range(len(ISOLATION_CONDITIONS) - 1):
+        env.reset()
+        seen.append(env.isolation_duration)
+    assert tuple(seen) == ISOLATION_CONDITIONS
+
+
+def test_cycle_schedule_balances_a_training_batch():
+    """The point of the cycle: a 13-episode batch cannot miss a condition.
+
+    random.choice can and does leave one out - that is the variance the
+    schedule removes, at no compute cost and with the same marginal
+    distribution over many batches.
+    """
+    env = make_env(isolation_schedule="cycle")
+    counts = {c: 0 for c in ISOLATION_CONDITIONS}
+    counts[env.isolation_duration] += 1
+    for _ in range(51):  # 52 episodes total = 13 full cycles
+        env.reset()
+        counts[env.isolation_duration] += 1
+    assert set(counts.values()) == {13}
+
+
+def test_cycle_schedule_does_not_change_the_need_ladder():
+    """Scheduling picks which condition runs, never what a condition means."""
+    rand_env = make_env(**HOMEOSTASIS_CONFIG)
+    cycle_cfg = dict(HOMEOSTASIS_CONFIG, isolation_schedule="cycle")
+    cycle_env = make_env(**cycle_cfg)
+    for days in ISOLATION_CONDITIONS:
+        assert cycle_env.get_initial_need(days) == pytest.approx(
+            rand_env.get_initial_need(days)
+        )
+
+
+def test_ppo_config_matches_the_inherited_rllib_defaults():
+    """PPO_CONFIG is documentation, not a change. If one of these drifts from
+    the RLlib 2.2.0 default, every run in results/ stops being comparable to
+    every run after it - which is a decision, not an accident."""
+    from current_config_xy import PPO_CONFIG
+
+    assert PPO_CONFIG["train_batch_size"] == 4000
+    assert PPO_CONFIG["sgd_minibatch_size"] == 128
+    assert PPO_CONFIG["num_sgd_iter"] == 30
+    assert PPO_CONFIG["lr"] == pytest.approx(5e-5)
+    assert PPO_CONFIG["gamma"] == pytest.approx(0.99)
+    assert PPO_CONFIG["lambda"] == pytest.approx(1.0)
+    assert PPO_CONFIG["clip_param"] == pytest.approx(0.3)
+    assert PPO_CONFIG["vf_clip_param"] == pytest.approx(10.0)
+    assert PPO_CONFIG["vf_loss_coeff"] == pytest.approx(1.0)
+    assert PPO_CONFIG["entropy_coeff"] == pytest.approx(0.0)
+    assert PPO_CONFIG["kl_coeff"] == pytest.approx(0.2)
+    assert PPO_CONFIG["kl_target"] == pytest.approx(0.01)
+    assert PPO_CONFIG["grad_clip"] is None
+
+
+def test_ppo_overrides_reach_the_trial_config():
+    """--gae_lambda has to land on the RLlib key "lambda", which cannot be an
+    argparse dest. That rename is the one place this can silently no-op."""
+    from types import SimpleNamespace
+
+    from current_config_xy import get_config
+
+    args = SimpleNamespace(
+        condition="SocialHomeostasis_fullobs",
+        coop_window=2,
+        randomize_loc=True,
+        randomize_miss=False,
+        l2_curr=0.01,
+        l2_inp=0,
+        num_gpus=0,
+        seed=101,
+        social_satiation_rate=None,
+        social_build_rate_reunion=None,
+        isolation_schedule="cycle",
+        gae_lambda=0.95,
+        entropy_coeff=0.005,
+        num_sgd_iter=15,
+        train_batch_size=None,
+        grad_clip=None,
+    )
+    config, env_config = get_config(args)
+
+    assert config["lambda"] == pytest.approx(0.95)
+    assert config["entropy_coeff"] == pytest.approx(0.005)
+    assert config["num_sgd_iter"] == 15
+    # Untouched flags fall through to the inherited defaults.
+    assert config["train_batch_size"] == 4000
+    assert config["grad_clip"] is None
+    assert env_config["isolation_schedule"] == "cycle"
+
+
+def test_omitting_every_flag_reproduces_the_inherited_config():
+    """A bare run must be byte-identical to what the corpus was trained under."""
+    from types import SimpleNamespace
+
+    from current_config_xy import PPO_CONFIG, get_config
+
+    args = SimpleNamespace(
+        condition="SocialHomeostasis_fullobs",
+        coop_window=2,
+        randomize_loc=True,
+        randomize_miss=False,
+        l2_curr=0.01,
+        l2_inp=0,
+        num_gpus=0,
+        seed=101,
+        social_satiation_rate=None,
+        social_build_rate_reunion=None,
+        isolation_schedule=None,
+        gae_lambda=None,
+        entropy_coeff=None,
+        num_sgd_iter=None,
+        train_batch_size=None,
+        grad_clip=None,
+    )
+    config, env_config = get_config(args)
+
+    for key, value in PPO_CONFIG.items():
+        assert config[key] == value, f"{key} drifted from the inherited default"
+    assert env_config["isolation_schedule"] == "random"

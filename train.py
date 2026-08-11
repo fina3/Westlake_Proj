@@ -110,6 +110,66 @@ def get_args():
         "rate is deliberately not exposed: it fixes what each condition's "
         "initial need means and must stay equal across arms.",
     )
+    parser.add_argument(
+        "--isolation_schedule",
+        type=str,
+        choices=["random", "cycle"],
+        default=None,
+        help="How each episode draws its isolation condition. 'random' is the "
+        "shipped behaviour; 'cycle' walks 0/1/3/5 in order so a 13-episode "
+        "batch holds 3-4 of each instead of a multinomial draw. Same marginal "
+        "distribution, lower gradient variance, no extra compute. Omit to use "
+        "HOMEOSTASIS_CONFIG ('random').",
+    )
+
+    # --- PPO optimisation overrides -------------------------------------- #
+    # All default to None, meaning "use PPO_CONFIG in current_config_xy.py",
+    # which holds the inherited RLlib defaults. Passing any of these records
+    # it in the trial's params.json. See report/HYPERPARAMETERS.md.
+    parser.add_argument(
+        "--gae_lambda",
+        type=float,
+        default=None,
+        help="GAE lambda. Inherited default is 1.0, i.e. pure Monte Carlo "
+        "advantages with no variance reduction past the baseline. 0.95 is the "
+        "standard value and the recommended change; the critic's absolute "
+        "error is small, so bootstrapping costs almost no bias.",
+    )
+    parser.add_argument(
+        "--entropy_coeff",
+        type=float,
+        default=None,
+        help="Entropy bonus. Inherited default is 0.0, under which policy "
+        "entropy falls from 1.598 (uniform over 5 actions) to ~0.04 by "
+        "iteration 200 and stays there. 0.003-0.01 keeps exploration alive.",
+    )
+    parser.add_argument(
+        "--num_sgd_iter",
+        type=int,
+        default=None,
+        help="SGD epochs per training iteration. Inherited default is 30, "
+        "which is ~930 gradient steps over one 4000-step batch. 10-15 is more "
+        "typical and slows the entropy collapse.",
+    )
+    parser.add_argument(
+        "--train_batch_size",
+        type=int,
+        default=None,
+        help="Env steps per training iteration. Inherited default is 4000, "
+        "about 13.3 episodes of 300 steps, so ~3.3 per isolation condition. "
+        "Raising it costs compute proportionally - try --isolation_schedule "
+        "cycle first, which buys balance for free.",
+    )
+    parser.add_argument(
+        "--grad_clip",
+        type=float,
+        default=None,
+        help="Global grad-norm clip. Inherited default is None (no clipping) "
+        "despite an ungated ReLU RNN. Observed grad_gnorm peaks at 17.7 near "
+        "iteration 20 then settles below 1, so this is a guard rail rather "
+        "than a fix for an observed failure.",
+    )
+
     parser.add_argument("--checkpoint_frequency", type=int, default=10)
     parser.add_argument("--resume", default=False)
 
