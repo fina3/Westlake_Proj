@@ -3548,3 +3548,320 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
     def draw_event_text(self, draw, events, position, font, color):
         text = "!Contact!" if "contact" in events else ""
         draw.text(position, text, font=font, fill=color)
+
+
+class SocialHomeostasisTwoDynamic_fullobs(SocialHomeostasis_fullobs):
+    """Both agents move, and both carry the social need.
+
+    The static-partner environment above asks what a deprived animal does when
+    the social target cannot move. Every rate sweep so far - k_s (slide 40),
+    k_b,reunion (slide 44), K (slide 57) - was run against that target, so the
+    contact fraction each arm settles at is entirely agent1's achievement: it
+    approaches, it satiates, it leaves, and the partner's cell is a fixed
+    resource that is always exactly where it was left. This class re-runs those
+    sweeps against a partner that is itself a regulating agent.
+
+    What changes, concretely:
+
+      * agent2's action is executed rather than discarded, from the same action
+        space, and both moves resolve from the pre-step positions so neither
+        agent gets to react to the other within a step.
+      * agent2 carries its own social need, its own error and its own reward,
+        under identical rates. Contact satiates both.
+      * agent2 sees a real observation (its own position as "self", agent1 as
+        "otheragent", its own need), not the constant zero vector the static
+        partner was handed to keep the evaluation scripts running.
+      * both agents map to policy1 (see current_config_xy), so there is one
+        network playing both roles. Any asymmetry in what they do is emergent,
+        not architectural.
+
+    Both agents draw the SAME isolation duration each episode. That is the
+    protocol, not a simplification: in the reunion assay both animals sit out
+    the isolation period, so "5 days deprived" describes the dyad. It has a
+    consequence worth stating plainly - with equal initial need, equal rates
+    and a contact history that is necessarily shared, the two needs are equal
+    at every step, N1(t) = N2(t). The two-agent version does not introduce
+    conflicting drives; it introduces a partner that has to be met halfway and
+    that leaves when it is sated, which is when the other one is sated too.
+    Drawing a separate duration per agent would break that tie, and would also
+    break the per-condition grouping every hazard panel is built on, so it is
+    deliberately not done here.
+
+    So the hypotheses this environment can address are about approach and
+    termination, not about need conflict:
+
+      * initiation should get cheaper - two agents closing a gap halve the
+        expected approach time, so the initiation hazard h_g should rise and
+        latency-to-first-contact should fall relative to the static partner at
+        matched rates.
+      * termination should get sharper - a bout ends when EITHER agent steps
+        off, so with both satiating on the same clock the hazard h_c should
+        concentrate near the point where the shared need crosses the set point
+        rather than spreading over the tail of one agent's decision.
+
+    Reading the metrics across the two conditions. RLlib's
+    episode_reward_mean sums the rewards of every agent in the episode, and
+    this condition has two earning agents where the static one has one - so it
+    roughly doubles on switching conditions and is NOT comparable across them.
+    The same applies to SocialCallbacks' episode_reward_<d>d, which is built
+    from episode.total_reward. Compare policy_reward_mean instead, or halve.
+    Everything else the callbacks emit is read off agent1's info dict and is
+    per-agent or per-episode already: contact duration, bout count, latency and
+    partner distance all mean exactly what they meant before.
+
+    Contact and the swap problem. Contact is still exact cell co-occupancy,
+    but once both agents move a new case appears that cannot arise against a
+    static partner: two agents one cell apart, each stepping into the other's
+    cell, exchange positions without ever sharing one. Physically they meet -
+    they cannot pass through each other in an arena - so a swap counts as
+    contact by default (contact_on_swap). Without it a symmetric pair sharing
+    one network can oscillate through each other indefinitely and never
+    register a bout. The rule is a strict generalization: agent2 never moves in
+    the static environment, so no swap is possible there and nothing about the
+    existing runs is affected.
+    """
+
+    def __init__(self, config=None):
+        config = config or {}
+        # Read before super().__init__, which ends by calling self.reset().
+        self.contact_on_swap = config.get("contact_on_swap", True)
+        # No swap has happened before the first step; reset() re-clears it.
+        self._swapped_this_step = False
+        super().__init__(config)
+
+    # ------------------------------------------------------------------ #
+    # reset                                                              #
+    # ------------------------------------------------------------------ #
+
+    def reset(self):
+        """As the parent, except agent2 is placed like an agent, not a fixture.
+
+        Both agents start at random distinct cells. The parent pinned the
+        partner to the arena centre and randomized only agent1, which under two
+        movers would hand agent2 a systematically shorter distance to every
+        other cell.
+        """
+        obs = super().reset()
+
+        if self.randomize:
+            # Distinct cells, so latency-to-first-contact is never zero and the
+            # dyad has to actually close a gap.
+            self.agent2_pos = self._random_cell()
+            while self.agent2_pos == self.agent1_pos:
+                self.agent2_pos = self._random_cell()
+
+        self._swapped_this_step = False
+        self.social_need_history_2 = []
+        # Recomputed after the repositioning above, so the first observation
+        # reports the distance the agents actually start at.
+        return self._get_obs()
+
+    def reset_partner_position(self):
+        """Deliberately a no-op: agent2's position is now a policy output.
+
+        The parent calls this from reset() and from step() to guarantee the
+        partner cannot drift. Here drifting is the point, so any inherited
+        caller must not be able to teleport agent2 back to the arena centre.
+        """
+        return
+
+    def reset_homeostatic_state(self):
+        """Both agents start the episode at the same need - see the class
+        docstring on why the isolation duration describes the dyad."""
+        super().reset_homeostatic_state()
+        self.social_need_2 = float(self.initial_social_need)
+
+    # ------------------------------------------------------------------ #
+    # step                                                               #
+    # ------------------------------------------------------------------ #
+
+    def step(self, action: dict):
+        """Both actions are executed, and both agents are rewarded.
+
+        Moves resolve simultaneously: each agent's destination is computed from
+        the positions held at the start of the step, so neither can condition
+        its move on where the other went. Doing it sequentially would give
+        whichever agent moved second a one-step information advantage and break
+        the symmetry the shared policy assumes.
+        """
+        self.timesteps += 1
+        is_done = self.timesteps >= self.timestep_limit
+
+        old_error1 = self.calculate_homeostatic_error()
+        old_error2 = self.error_for_need(self.social_need_2)
+
+        a1 = action["agent1"]
+        a2 = action["agent2"]
+
+        prev1 = list(self.agent1_pos)
+        prev2 = list(self.agent2_pos)
+
+        self.agent1_pos = self.destination(prev1, a1)
+        self.agent2_pos = self.destination(prev2, a2)
+
+        # They crossed through each other: adjacent, and each ended on the
+        # cell the other started from. See the class docstring.
+        self._swapped_this_step = (
+            self.agent1_pos == prev2 and self.agent2_pos == prev1
+        )
+
+        self.update_homeostatic_state()
+
+        new_error1 = self.calculate_homeostatic_error()
+        new_error2 = self.error_for_need(self.social_need_2)
+
+        r1 = self.calculate_reward(old_error1, new_error1, a1)
+        r2 = self.calculate_reward(old_error2, new_error2, a2)
+        self.agent1_R += r1
+        self.agent2_R += r2
+
+        self.record_step_metrics()
+        if is_done:
+            self.finalize_episode_metrics()
+
+        obs = self._get_obs()
+
+        rewards = {"agent1": r1, "agent2": r2}
+        dones = {"agent1": is_done, "agent2": is_done, "__all__": is_done}
+        self.events = {
+            "agent1": self.step_events(a1),
+            "agent2": self.step_events(a2),
+        }
+        info = self.build_info()
+
+        return obs, rewards, dones, info
+
+    def destination(self, coords, action):
+        """Where `action` takes an agent standing at `coords`, walls included.
+
+        Split out of the parent's _move because that method both moves the
+        agent and reports contact against agent2_pos - a test that is
+        meaningless for agent2 itself (it would always be standing on its own
+        cell) and premature for agent1 (agent2 has not moved yet). Movement and
+        contact are therefore separated here: this returns a position, and
+        contact is decided once, jointly, after both agents have moved.
+        """
+        row, col = coords[0], coords[1]
+        row += -1 if action == 0 else 1 if action == 2 else 0
+        col += 1 if action == 1 else -1 if action == 3 else 0
+
+        row = min(max(row, 0), self.height - 1)
+        col = min(max(col, 0), self.width - 1)
+        return [row, col]
+
+    def step_events(self, action):
+        """The parent's event vocabulary, decided after both agents moved."""
+        if self.is_in_contact:
+            return {"contact"}
+        if action == 4:
+            return {"no_action"}
+        return set()
+
+    # ------------------------------------------------------------------ #
+    # homeostasis                                                        #
+    # ------------------------------------------------------------------ #
+
+    def detect_contact(self):
+        """Co-occupancy, or a swap if contact_on_swap is set."""
+        if self.agent1_pos == self.agent2_pos:
+            return True
+        return bool(self.contact_on_swap and self._swapped_this_step)
+
+    def update_homeostatic_state(self):
+        """agent1 and the shared contact clocks via the parent; agent2 by the
+        same rule, at the same rates, on its own need.
+
+        The satiation rate is read before delegating because the parent
+        increments contact_duration, and under a decaying k_s that increment is
+        exactly what changes the rate - agent2 must satiate at the rate for the
+        step being taken, not the next one.
+        """
+        rate = self.effective_satiation_rate()
+        in_contact = self.detect_contact()
+
+        super().update_homeostatic_state()
+
+        if in_contact:
+            self.social_need_2 -= rate
+        else:
+            self.social_need_2 = self.accumulate_social_need(
+                self.social_need_2, rate=self.social_build_rate_reunion
+            )
+        self.social_need_2 = float(
+            np.clip(self.social_need_2, self.social_need_min, self.social_need_max)
+        )
+
+    def error_for_need(self, need):
+        """The parent's error, for whichever agent's need is passed."""
+        return float(self.social_error_weight * (need - self.social_set_point) ** 2)
+
+    def calculate_homeostatic_error(self):
+        return self.error_for_need(self.social_need)
+
+    # ------------------------------------------------------------------ #
+    # observation                                                        #
+    # ------------------------------------------------------------------ #
+
+    def build_agent_observation(self, self_pos, other_pos, need):
+        """One agent's egocentric view. The contact clocks are shared, because
+        contact is a joint state: there is no bout that one of them is in and
+        the other is not."""
+        rel0 = (other_pos[0] - self_pos[0]) / self.height
+        rel1 = (other_pos[1] - self_pos[1]) / self.width
+        distance = (
+            abs(self_pos[0] - other_pos[0]) + abs(self_pos[1] - other_pos[1])
+        ) / (self.height + self.width)
+
+        return {
+            "self0": int(self_pos[0]),
+            "self1": int(self_pos[1]),
+            "otheragent0": int(other_pos[0]),
+            "otheragent1": int(other_pos[1]),
+            "rel0": np.array([rel0], dtype=np.float32),
+            "rel1": np.array([rel1], dtype=np.float32),
+            "distance": np.array([distance], dtype=np.float32),
+            "in_contact": int(self.is_in_contact),
+            "social_need": np.array([need], dtype=np.float32),
+            "social_set_point": np.array([self.social_set_point], dtype=np.float32),
+            "contact_duration": self.normalize_duration(self.contact_duration),
+            "gap_duration": self.normalize_duration(self.gap_duration),
+        }
+
+    def build_moving_agent_observation(self):
+        """agent1's observation, unchanged in content from the parent's."""
+        return self.build_agent_observation(
+            self.agent1_pos, self.agent2_pos, self.social_need
+        )
+
+    def _partner_observation(self):
+        """agent2's real observation. The parent returned a zero vector here
+        because the partner was never trained; now it is the other half of the
+        dyad and needs to see the arena to move in it."""
+        return self.build_agent_observation(
+            self.agent2_pos, self.agent1_pos, self.social_need_2
+        )
+
+    # ------------------------------------------------------------------ #
+    # metrics                                                            #
+    # ------------------------------------------------------------------ #
+
+    def record_step_metrics(self):
+        super().record_step_metrics()
+        self.social_need_history_2.append(self.social_need_2)
+
+    def build_info(self):
+        """agent1's info keeps the parent's keys exactly, so SocialCallbacks
+        and every panel script read this environment unchanged. agent2 reports
+        the same episode-level quantities against its own final need."""
+        info = super().build_info()
+        agent2_metrics = dict(info["agent1"])
+        agent2_metrics["final_social_need"] = self.social_need_2
+        info["agent2"] = agent2_metrics
+        return info
+
+    def render(self, mode=None):
+        super().render()
+        print("social2 ={: .3f} (set {: .2f})".format(
+            self.social_need_2, self.social_set_point))
+        print("R2={: .1f}".format(self.agent2_R))
+        print()

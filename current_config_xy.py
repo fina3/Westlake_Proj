@@ -4,6 +4,7 @@ from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     MultiAgentSync_noobs,
     MultiAgentSing_noobs,
     SocialHomeostasis_fullobs,
+    SocialHomeostasisTwoDynamic_fullobs,
 )
 import secrets
 
@@ -15,6 +16,14 @@ import torch
 
 
 SOCIAL_CONDITION = "SocialHomeostasis_fullobs"
+# Same homeostatic task, both agents moving and both regulating. It is a social
+# condition in every respect that matters to this file - it takes
+# HOMEOSTASIS_CONFIG, the 300-step episode, SocialCallbacks and no curiosity -
+# so everything below tests membership of SOCIAL_CONDITIONS rather than
+# equality with SOCIAL_CONDITION. The one thing it does differently is the
+# policy mapping: see policy_mapping_fn.
+TWO_DYNAMIC_CONDITION = "SocialHomeostasisTwoDynamic_fullobs"
+SOCIAL_CONDITIONS = (SOCIAL_CONDITION, TWO_DYNAMIC_CONDITION)
 
 # Episode length for the social task. Longer than the cooperative task's 200
 # steps so that the 5-day condition has room to approach, satiate and then
@@ -184,7 +193,8 @@ def get_config(args):
         "randomize": args.randomize_loc,
         "randomize_miss": args.randomize_miss,
     }
-    is_social = args.condition == SOCIAL_CONDITION
+    is_social = args.condition in SOCIAL_CONDITIONS
+    is_two_dynamic = args.condition == TWO_DYNAMIC_CONDITION
     if is_social:
         env_config.update(HOMEOSTASIS_CONFIG)
         env_config["ts"] = SOCIAL_EPISODE_LENGTH
@@ -211,6 +221,7 @@ def get_config(args):
         "MultiAgentSync_noobs": MultiAgentSync_noobs,
         "MultiAgentSing_noobs": MultiAgentSing_noobs,
         SOCIAL_CONDITION: SocialHomeostasis_fullobs,
+        TWO_DYNAMIC_CONDITION: SocialHomeostasisTwoDynamic_fullobs,
     }
 
     env_class = ENV_CLASSES.get(args.condition)
@@ -230,6 +241,13 @@ def get_config(args):
     def policy_mapping_fn(agent_id: str) -> str:
         # Make sure agent ID is valid.
         assert agent_id in ["agent1", "agent2"], f"ERROR: invalid agent ID {agent_id}!"
+        # Two moving regulators are the same role played twice, so they share
+        # one network: half the parameters, both agents' experience training
+        # it, and no way for the two to specialize by construction. Any
+        # asymmetry that shows up in the rollouts is then emergent, which is
+        # the only reading that means anything for a symmetric dyad.
+        if is_two_dynamic:
+            return "policy1"
         ### Modify Code here ####
         id = agent_id[-1]
         return f"policy{id}"
@@ -289,9 +307,12 @@ def get_config(args):
             "multiagent": {
                 "policies": policies,
                 "policy_mapping_fn": policy_mapping_fn,
-                # In the social task agent2 is a stationary target: the env
-                # discards its action, so policy2 stays defined (the evaluation
-                # scripts query it) but is never optimized.
+                # Either way the social task trains one network. With a static
+                # partner the env discards agent2's action, so policy2 stays
+                # defined (the evaluation scripts query it) but is never
+                # optimized. Under TwoDynamic both agents map to policy1, so
+                # policy2 is defined, mapped to nothing, and likewise never
+                # trained - one network, twice the experience per episode.
                 "policies_to_train": (
                     ["policy1"] if is_social else ["policy1", "policy2"]
                 ),

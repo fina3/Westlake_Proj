@@ -17,6 +17,7 @@ from current_config_xy import HOMEOSTASIS_CONFIG
 from MultiAgentSync_fullobs_samefield_randnose_xycoords import (
     ISOLATION_CONDITIONS,
     SocialHomeostasis_fullobs,
+    SocialHomeostasisTwoDynamic_fullobs,
 )
 
 # Action encoding, as in _move: 0=up, 1=right, 2=down, 3=left, 4=nothing.
@@ -1021,3 +1022,362 @@ def test_decay_scale_reaches_env_config_from_the_command_line():
     )
     _, env_config = get_config(args)
     assert env_config["social_satiation_decay_scale"] == pytest.approx(25.0)
+
+
+# --------------------------------------------------------------------- #
+# TwoDynamic: both agents move, both regulate                           #
+# --------------------------------------------------------------------- #
+#
+# The static-partner tests above are the control for all of these: anything
+# that holds there must keep holding, because the sweeps are only comparable
+# across the two conditions if the rates mean the same thing in both.
+
+
+def make_two_env(**overrides):
+    config = {"height": 8, "width": 8, "ts": 200}
+    config.update(overrides)
+    env = SocialHomeostasisTwoDynamic_fullobs(config=config)
+    env.reset()
+    return env
+
+
+def separate_the_agents(env):
+    """Put the two agents in opposite corners, out of contact and unable to
+    reach each other in one step."""
+    env.agent1_pos = [0, 0]
+    env.agent2_pos = [env.height - 1, env.width - 1]
+    env.is_in_contact = False
+    env._swapped_this_step = False
+
+
+def test_two_dynamic_partner_actually_moves():
+    """The whole point of the condition: agent2's action is executed."""
+    env = make_two_env()
+    separate_the_agents(env)
+
+    env.step({"agent1": STAY, "agent2": UP})
+
+    assert env.agent2_pos == [env.height - 2, env.width - 1]
+    assert env.agent1_pos == [0, 0]
+
+
+def test_two_dynamic_partner_obeys_the_walls():
+    env = make_two_env()
+    env.agent1_pos = [4, 4]
+    env.agent2_pos = [0, 0]
+
+    env.step({"agent1": STAY, "agent2": UP})
+    assert env.agent2_pos == [0, 0]
+    env.step({"agent1": STAY, "agent2": LEFT})
+    assert env.agent2_pos == [0, 0]
+
+
+def test_two_dynamic_moves_resolve_simultaneously():
+    """Neither agent may condition its move on where the other just went.
+
+    Both step right from the same row, one cell apart. Resolved sequentially
+    against a shared board, agent1 would be walking into a cell agent2 had
+    already vacated (or not yet vacated, depending on order); resolved
+    simultaneously they simply both shift right and the gap is preserved.
+    """
+    env = make_two_env()
+    env.agent1_pos = [3, 2]
+    env.agent2_pos = [3, 3]
+
+    env.step({"agent1": RIGHT, "agent2": RIGHT})
+
+    assert env.agent1_pos == [3, 3]
+    assert env.agent2_pos == [3, 4]
+    # They never shared a cell, and they did not swap.
+    assert env.is_in_contact is False
+
+
+def test_two_dynamic_co_occupancy_is_contact():
+    env = make_two_env()
+    env.agent1_pos = [3, 2]
+    env.agent2_pos = [3, 4]
+
+    env.step({"agent1": RIGHT, "agent2": LEFT})
+
+    assert env.agent1_pos == env.agent2_pos == [3, 3]
+    assert env.is_in_contact is True
+
+
+def test_two_dynamic_swap_counts_as_contact():
+    """Adjacent agents stepping into each other's cells meet: they cannot pass
+    through one another in an arena. Without this a symmetric pair sharing one
+    network can oscillate forever and never register a bout."""
+    env = make_two_env()
+    env.agent1_pos = [3, 3]
+    env.agent2_pos = [3, 4]
+
+    env.step({"agent1": RIGHT, "agent2": LEFT})
+
+    assert env.agent1_pos == [3, 4]
+    assert env.agent2_pos == [3, 3]
+    assert env.is_in_contact is True
+    assert "contact" in env.events["agent1"]
+    assert "contact" in env.events["agent2"]
+
+
+def test_two_dynamic_swap_rule_can_be_switched_off():
+    env = make_two_env(contact_on_swap=False)
+    env.agent1_pos = [3, 3]
+    env.agent2_pos = [3, 4]
+
+    env.step({"agent1": RIGHT, "agent2": LEFT})
+
+    assert env.is_in_contact is False
+
+
+def test_two_dynamic_passing_agents_are_not_a_swap():
+    """Only an exchange of cells counts. Two agents moving the same direction
+    two cells apart have not met."""
+    env = make_two_env()
+    env.agent1_pos = [3, 1]
+    env.agent2_pos = [3, 4]
+
+    env.step({"agent1": RIGHT, "agent2": LEFT})
+
+    assert env.agent1_pos == [3, 2]
+    assert env.agent2_pos == [3, 3]
+    assert env.is_in_contact is False
+
+
+def test_two_dynamic_contact_satiates_both_agents():
+    env = make_two_env()
+    env.agent1_pos = [3, 3]
+    env.agent2_pos = [3, 3]
+    env.social_need = 0.8
+    env.social_need_2 = 0.8
+
+    env.step({"agent1": STAY, "agent2": STAY})
+
+    assert env.social_need == pytest.approx(0.8 - env.social_satiation_rate)
+    assert env.social_need_2 == pytest.approx(0.8 - env.social_satiation_rate)
+
+
+def test_two_dynamic_separation_rebuilds_both_needs():
+    env = make_two_env()
+    separate_the_agents(env)
+    env.social_need = 0.4
+    env.social_need_2 = 0.4
+
+    env.step({"agent1": STAY, "agent2": STAY})
+
+    expected = 0.4 + env.social_build_rate_reunion * (env.social_need_max - 0.4)
+    assert env.social_need == pytest.approx(expected)
+    assert env.social_need_2 == pytest.approx(expected)
+
+
+def test_two_dynamic_needs_stay_equal_through_an_episode():
+    """The documented invariant: one isolation duration for the dyad, equal
+    rates and a necessarily shared contact history mean N1(t) = N2(t) at every
+    step. If this ever fails, the class docstring is wrong about what the
+    condition does and every hazard reading has to be re-examined."""
+    env = make_two_env()
+    random.seed(11)
+
+    for _ in range(env.timestep_limit):
+        env.step(
+            {
+                "agent1": random.randint(0, 4),
+                "agent2": random.randint(0, 4),
+            }
+        )
+        assert env.social_need == pytest.approx(env.social_need_2)
+
+
+def test_two_dynamic_decaying_satiation_applies_to_both():
+    """Under the slide-57 decay the rate falls with time already in the bout.
+    Both agents must be on the same clock, or one of them keeps regulating
+    after the other has hit the cap the experiment is about."""
+    env = make_two_env(social_satiation_decay_scale=25.0)
+    env.agent1_pos = [3, 3]
+    env.agent2_pos = [3, 3]
+    env.social_need = 0.9
+    env.social_need_2 = 0.9
+
+    for _ in range(10):
+        before = env.social_need
+        before_2 = env.social_need_2
+        env.step({"agent1": STAY, "agent2": STAY})
+        assert (before - env.social_need) == pytest.approx(before_2 - env.social_need_2)
+
+    # And the rate really did decay, i.e. this is not passing trivially.
+    assert env.social_need > 0.9 - 10 * env.social_satiation_rate
+
+
+def test_two_dynamic_partner_earns_reward():
+    """The static partner's reward is identically zero; here it regulates, so
+    closing a gap while deprived has to pay it."""
+    env = make_two_env()
+    env.agent1_pos = [3, 3]
+    env.agent2_pos = [3, 5]
+    env.social_need = 0.8
+    env.social_need_2 = 0.8
+
+    _, rewards, _, _ = env.step({"agent1": STAY, "agent2": LEFT})
+
+    assert rewards["agent2"] < 0  # moved, no contact yet: pays the movement cost
+
+    env.agent1_pos = [3, 3]
+    env.agent2_pos = [3, 3]
+    _, rewards, _, _ = env.step({"agent1": STAY, "agent2": STAY})
+    assert rewards["agent2"] > 0
+    assert rewards["agent1"] == pytest.approx(rewards["agent2"])
+
+
+def test_two_dynamic_both_observations_are_real_and_valid():
+    """The static partner was handed a constant zero vector. A moving agent
+    that cannot see the arena cannot cross it."""
+    env = make_two_env()
+    obs = env._get_obs()
+
+    assert env.observation_space.contains(obs["agent1"])
+    assert env.observation_space.contains(obs["agent2"])
+    # Not the zero vector: agent2 sees itself and its partner.
+    assert obs["agent2"]["self0"] == env.agent2_pos[0]
+    assert obs["agent2"]["self1"] == env.agent2_pos[1]
+    assert obs["agent2"]["otheragent0"] == env.agent1_pos[0]
+    assert obs["agent2"]["otheragent1"] == env.agent1_pos[1]
+
+
+def test_two_dynamic_observations_are_mirror_images():
+    """Same distance, opposite relative bearing: the shared network sees one
+    role, not two."""
+    env = make_two_env()
+    env.agent1_pos = [1, 2]
+    env.agent2_pos = [5, 6]
+    obs = env._get_obs()
+
+    assert obs["agent1"]["distance"] == pytest.approx(obs["agent2"]["distance"])
+    assert obs["agent1"]["rel0"] == pytest.approx(-obs["agent2"]["rel0"])
+    assert obs["agent1"]["rel1"] == pytest.approx(-obs["agent2"]["rel1"])
+
+
+def test_two_dynamic_observations_stay_valid_through_an_episode():
+    env = make_two_env()
+    random.seed(3)
+
+    for _ in range(env.timestep_limit):
+        obs, _, _, _ = env.step(
+            {
+                "agent1": random.randint(0, 4),
+                "agent2": random.randint(0, 4),
+            }
+        )
+        assert env.observation_space.contains(obs["agent1"])
+        assert env.observation_space.contains(obs["agent2"])
+
+
+def test_two_dynamic_reset_separates_the_agents():
+    for _ in range(50):
+        env = make_two_env()
+        assert env.agent1_pos != env.agent2_pos
+
+
+def test_two_dynamic_partner_is_not_pinned_to_the_centre():
+    """The parent places the partner at the arena centre every reset and
+    re-asserts it every step. Inheriting that would make agent2 immobile in the
+    one condition where it must not be."""
+    env = make_two_env()
+    centre = [env.height // 2, env.width // 2]
+
+    seen = set()
+    for _ in range(50):
+        env.reset()
+        seen.add(tuple(env.agent2_pos))
+    assert len(seen) > 1
+
+    # And it survives a step, which is where the parent re-pinned it.
+    env.agent1_pos = [0, 0]
+    env.agent2_pos = [7, 7]
+    env.step({"agent1": STAY, "agent2": UP})
+    assert env.agent2_pos == [6, 7]
+    assert env.agent2_pos != centre
+
+
+def test_two_dynamic_info_keeps_the_callback_contract():
+    """SocialCallbacks reads agent1's info by key, and every panel script reads
+    the same names. Adding a second regulator must not rename anything."""
+    static_env = make_env()
+    two_env = make_two_env()
+
+    static_env.step({"agent1": STAY, "agent2": STAY})
+    _, _, _, info = two_env.step({"agent1": STAY, "agent2": STAY})
+
+    assert set(info["agent1"]) == set(static_env.build_info()["agent1"])
+    # agent2 now reports too, against its own final need.
+    assert info["agent2"]["final_social_need"] == pytest.approx(two_env.social_need_2)
+
+
+def test_two_dynamic_episode_ends_on_the_timestep_limit():
+    env = make_two_env(ts=20)
+    for step in range(20):
+        _, _, dones, _ = env.step({"agent1": STAY, "agent2": STAY})
+        assert dones["__all__"] is (step == 19)
+
+
+def test_static_partner_condition_is_unchanged_by_the_swap_rule():
+    """Regression guard for the corpus: the static environment must not have
+    acquired swap contact, a moving partner, or a rewarded agent2."""
+    env = make_env()
+    original = list(env.agent2_pos)
+
+    random.seed(7)
+    total_r2 = 0.0
+    for _ in range(200):
+        _, rewards, _, _ = env.step(
+            {"agent1": random.randint(0, 4), "agent2": random.randint(0, 4)}
+        )
+        total_r2 += rewards["agent2"]
+
+    assert env.agent2_pos == original
+    assert total_r2 == 0.0
+    assert not hasattr(env, "social_need_2")
+
+
+def test_two_dynamic_config_shares_one_policy():
+    """Both agents on policy1, and only policy1 trained. If the mapping ever
+    reverts to policy<id> the two halves of the dyad drift apart and the
+    'symmetric' reading of the results is wrong."""
+    from types import SimpleNamespace
+
+    from current_config_xy import SOCIAL_EPISODE_LENGTH, get_config
+
+    args = SimpleNamespace(
+        condition="SocialHomeostasisTwoDynamic_fullobs",
+        coop_window=2,
+        randomize_loc=True,
+        randomize_miss=False,
+        l2_curr=0.01,
+        l2_inp=0,
+        num_gpus=0,
+        seed=101,
+        social_satiation_rate=None,
+        social_build_rate_reunion=0.004,
+        social_satiation_decay_scale=None,
+        isolation_schedule=None,
+        gae_lambda=None,
+        entropy_coeff=None,
+        num_sgd_iter=None,
+        train_batch_size=None,
+        grad_clip=None,
+    )
+    config, env_config = get_config(args)
+
+    mapping = config["multiagent"]["policy_mapping_fn"]
+    assert mapping("agent1") == "policy1"
+    assert mapping("agent2") == "policy1"
+    assert config["multiagent"]["policies_to_train"] == ["policy1"]
+
+    # It is a social condition in every other respect, so the sweeps transfer.
+    assert config["env"] is SocialHomeostasisTwoDynamic_fullobs
+    assert config["exploration_config"] == {"type": "StochasticSampling"}
+    assert env_config["ts"] == SOCIAL_EPISODE_LENGTH
+    assert env_config["social_set_point"] == pytest.approx(
+        HOMEOSTASIS_CONFIG["social_set_point"]
+    )
+    # The swept flag still reaches the env in this condition.
+    assert env_config["social_build_rate_reunion"] == pytest.approx(0.004)

@@ -40,9 +40,13 @@ def get_args():
             "MultiAgentSync_noobs",
             "MultiAgentSing_noobs",
             "SocialHomeostasis_fullobs",
+            "SocialHomeostasisTwoDynamic_fullobs",
         ],
         default="MultiAgentSync_fullobs",
-        help="condition choices: non-coop/coop, fullobs/noobs",
+        help="condition choices: non-coop/coop, fullobs/noobs. "
+        "SocialHomeostasis_fullobs is the homeostatic task against a static "
+        "partner; SocialHomeostasisTwoDynamic_fullobs is the same task with "
+        "both agents moving, both regulating, and one shared policy.",
     )
 
     parser.add_argument(

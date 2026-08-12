@@ -21,6 +21,9 @@ about the results depends on this choice.
         --results_root ./results/kb_sweep   # the slide-44 build-rate sweep
     python run_seeds.py --kdecay 25 50 100 --seeds 101 \
         --results_root ./results/kdecay_sweep   # slide 57, diminishing satiation
+    python run_seeds.py --condition SocialHomeostasisTwoDynamic_fullobs \
+        --kb 0.001 0.002 0.004 --seeds 101 --train_iter 2000 \
+        --results_root ./results/two_dynamic_kb_sweep   # both agents moving
 
 --results_root has no useful default for a new experiment: it still points at
 the tree of whichever sweep was run last, so pass it explicitly.
@@ -34,6 +37,7 @@ import subprocess
 import sys
 
 CONDITION = "SocialHomeostasis_fullobs"
+TWO_DYNAMIC_CONDITION = "SocialHomeostasisTwoDynamic_fullobs"
 
 
 def parse_args():
@@ -67,6 +71,17 @@ def parse_args():
         help="K arms to sweep (social_satiation_decay_scale) under K_<value>/, "
         "the slide-57 diminishing-satiation experiment. Mutually exclusive "
         "with --ks and --kb: K only means anything relative to a fixed k_s.",
+    )
+    p.add_argument(
+        "--condition",
+        default=CONDITION,
+        choices=[CONDITION, TWO_DYNAMIC_CONDITION],
+        help="which environment the arms are trained in. The default is the "
+        "static-partner task every sweep so far has used; "
+        f"{TWO_DYNAMIC_CONDITION} re-runs the same arms with both agents "
+        "moving and regulating. The arm values mean the same thing in both, so "
+        "a sweep is comparable across conditions - keep --train_iter and the "
+        "arm list identical and compare at a matched checkpoint index.",
     )
     p.add_argument(
         "--results_root",
@@ -148,6 +163,7 @@ def main():
 
     with open(summary_path, "a", buffering=1) as summary:
         summary.write(f"[{stamp()}] pid {os.getpid()} sid {os.getsid(0)} "
+                      f"{args.condition} "
                       f"seeds {args.seeds} x {args.train_iter} iters"
                       + (f" x {swept_prefix} {arms}" if arms != [None] else "")
                       + "\n")
@@ -173,7 +189,7 @@ def main():
 
                 cmd = [
                     sys.executable, "train.py",
-                    "--condition", CONDITION,
+                    "--condition", args.condition,
                     "--output_dir", out_dir,
                     "--train_iter", str(args.train_iter),
                     "--num_gpus", "0",
