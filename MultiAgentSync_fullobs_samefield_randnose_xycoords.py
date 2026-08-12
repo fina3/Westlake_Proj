@@ -2877,6 +2877,47 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         self.social_satiation_decay_scale = config.get(
             "social_satiation_decay_scale", None
         )
+        # Graded contact, from the 2026-07-08 JC deck. That design does not
+        # treat social contact as binary: it reads the inter-agent distance and
+        # sorts it into three zones - contact (<1 cm in an 8 cm field), near
+        # (1-3 cm) and alone (>3 cm) - which satiate at -0.12, -0.04 and -0.03
+        # per step. Approach is therefore rewarded continuously rather than
+        # only on arrival.
+        #
+        # None, the default, is the binary environment every run so far used:
+        # you satiate on the partner's cell and nowhere else. Set a radius (in
+        # cells of Manhattan distance, since that is what this grid measures
+        # and what get_distance_to_partner returns) and the band from 1 to that
+        # radius satiates at social_near_satiation_scale times the contact
+        # rate; the shipped scale is the deck's 0.04/0.12.
+        #
+        # It matters most with two movers. Binary co-occupancy makes rendezvous
+        # an all-or-nothing event that two simultaneously moving agents can miss
+        # by one cell forever, which is why the TwoDynamic subclass needs a swap
+        # rule at all; a near field removes the discontinuity instead of
+        # patching it.
+        #
+        # The known risk, and why this is an arm rather than a default: nothing
+        # stops a pair from parking at distance 1 and regulating in the near
+        # field without ever registering a contact bout. Every hazard panel is
+        # built on those bouts. So the zone changes the need update ONLY - it
+        # does not touch is_in_contact, the bout bookkeeping or the contact and
+        # gap clocks, and a near-field step is still a gap step. Whether the
+        # agents then abandon contact entirely is an empirical question the arm
+        # is there to answer.
+        self.social_near_field_radius = config.get("social_near_field_radius", None)
+        self.social_near_satiation_scale = config.get(
+            "social_near_satiation_scale", 1.0 / 3.0
+        )
+        if (
+            self.social_near_field_radius is not None
+            and self.social_near_field_radius < 1
+        ):
+            raise ValueError(
+                "social_near_field_radius is a distance in cells and must be "
+                f">= 1, got {self.social_near_field_radius!r}. Pass None to "
+                "disable the near field and satiate on contact only."
+            )
         if (
             self.social_satiation_decay_scale is not None
             and self.social_satiation_decay_scale <= 0
@@ -3227,6 +3268,18 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
             * np.exp(-self.contact_duration / self.social_satiation_decay_scale)
         )
 
+    def in_near_field(self):
+        """Inside the graded approach band, but not in contact.
+
+        Off unless social_near_field_radius is set - see __init__ for the zone
+        design and for why it deliberately has no say in what counts as a
+        contact bout.
+        """
+        if self.social_near_field_radius is None:
+            return False
+        distance = self.get_distance_to_partner()
+        return 0 < distance <= self.social_near_field_radius
+
     def update_homeostatic_state(self):
         was_in_contact = self.is_in_contact
         self.is_in_contact = self.detect_contact()
@@ -3244,12 +3297,25 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
             self.total_contact_steps += 1
 
         else:
-            # Same rule as the simulated isolation period before the episode,
-            # but the reunion rate: this is k_b, the swept quantity.
-            self.social_need = self.accumulate_social_need(
-                self.social_need, rate=self.social_build_rate_reunion
-            )
+            if self.in_near_field():
+                # Partial satiation from proximity alone. contact_duration is
+                # zero here by construction, so the decay scale never applies
+                # and the near band always pays the undecayed fraction: the
+                # near field is about distance, not about time served.
+                self.social_need -= (
+                    self.effective_satiation_rate() * self.social_near_satiation_scale
+                )
+            else:
+                # Same rule as the simulated isolation period before the
+                # episode, but the reunion rate: this is k_b, the swept
+                # quantity.
+                self.social_need = self.accumulate_social_need(
+                    self.social_need, rate=self.social_build_rate_reunion
+                )
 
+            # Either way this is a gap. A near-field step is not a contact bout
+            # and must not be counted as one, or the hazard panels stop
+            # measuring what they measure everywhere else.
             if was_in_contact and self.contact_duration > 0:
                 self.contact_bout_lengths.append(self.contact_duration)
 
@@ -3778,11 +3844,17 @@ class SocialHomeostasisTwoDynamic_fullobs(SocialHomeostasis_fullobs):
         """
         rate = self.effective_satiation_rate()
         in_contact = self.detect_contact()
+        # Distance is symmetric, so the zone is a property of the dyad: there
+        # is no arrangement in which one of them is in the near field and the
+        # other is not.
+        near = self.in_near_field()
 
         super().update_homeostatic_state()
 
         if in_contact:
             self.social_need_2 -= rate
+        elif near:
+            self.social_need_2 -= rate * self.social_near_satiation_scale
         else:
             self.social_need_2 = self.accumulate_social_need(
                 self.social_need_2, rate=self.social_build_rate_reunion

@@ -21,6 +21,8 @@ about the results depends on this choice.
         --results_root ./results/kb_sweep   # the slide-44 build-rate sweep
     python run_seeds.py --kdecay 25 50 100 --seeds 101 \
         --results_root ./results/kdecay_sweep   # slide 57, diminishing satiation
+    python run_seeds.py --lam 1.0 0.95 --seeds 101 102 --train_iter 1500 \
+        --results_root ./results/lambda_ablation   # HYPERPARAMETERS.md 5.1
     python run_seeds.py --condition SocialHomeostasisTwoDynamic_fullobs \
         --kb 0.001 0.002 0.004 --seeds 101 --train_iter 2000 \
         --results_root ./results/two_dynamic_kb_sweep   # both agents moving
@@ -71,6 +73,30 @@ def parse_args():
         help="K arms to sweep (social_satiation_decay_scale) under K_<value>/, "
         "the slide-57 diminishing-satiation experiment. Mutually exclusive "
         "with --ks and --kb: K only means anything relative to a fixed k_s.",
+    )
+    p.add_argument(
+        "--lam",
+        type=float,
+        nargs="+",
+        default=None,
+        help="GAE lambda arms (train.py --gae_lambda) under lam_<value>/. The "
+        "only optimiser knob wired up here, and unlike the rate sweeps it takes "
+        "its control as an explicit arm: pass 1.0 alongside 0.95 rather than "
+        "comparing against an older tree, because runs before 2026-08-10 "
+        "recorded no optimiser keys in params.json and cannot be shown to be a "
+        "lambda=1.0 control from their own artefacts. See "
+        "report/HYPERPARAMETERS.md 5.1.",
+    )
+    p.add_argument(
+        "--near",
+        type=float,
+        nargs="+",
+        default=None,
+        help="near-field radius arms (train.py --social_near_field_radius) "
+        "under near_<value>/, the graded-contact design from the 2026-07-08 JC "
+        "deck. Its control is the binary environment, which is what every other "
+        "sweep already runs - so compare a near arm against the matching arm of "
+        "the same k_s/k_b sweep rather than passing a control arm here.",
     )
     p.add_argument(
         "--condition",
@@ -143,6 +169,8 @@ def main():
         ("ks", "--social_satiation_rate", args.ks),
         ("kb", "--social_build_rate_reunion", args.kb),
         ("K", "--social_satiation_decay_scale", args.kdecay),
+        ("lam", "--gae_lambda", args.lam),
+        ("near", "--social_near_field_radius", args.near),
     )
     requested = [s for s in SWEEPS if s[2]]
     if len(requested) > 1:

@@ -1381,3 +1381,184 @@ def test_two_dynamic_config_shares_one_policy():
     )
     # The swept flag still reaches the env in this condition.
     assert env_config["social_build_rate_reunion"] == pytest.approx(0.004)
+
+
+# --------------------------------------------------------------------- #
+# the graded near field (2026-07-08 JC deck)                            #
+# --------------------------------------------------------------------- #
+#
+# The deck sorts inter-agent distance into contact / near / alone and satiates
+# each at -0.12 / -0.04 / -0.03 instead of treating contact as binary. Here it
+# is an opt-in arm, and the tests that matter most are the ones showing it
+# leaves the bout bookkeeping - and therefore every hazard panel - alone.
+
+
+def place_agent_at_distance(env, distance):
+    """Put agent1 exactly `distance` cells (Manhattan) from the partner.
+
+    Tries all four directions: the partner sits at the arena centre, so a
+    distance of 4 in an 8-wide grid only fits going up or left.
+    """
+    row, col = env.agent2_pos
+    for candidate in (
+        [row, col - distance],
+        [row, col + distance],
+        [row - distance, col],
+        [row + distance, col],
+    ):
+        if 0 <= candidate[0] < env.height and 0 <= candidate[1] < env.width:
+            env.agent1_pos = candidate
+            assert env.get_distance_to_partner() == distance
+            return
+    raise AssertionError(f"arena too small for distance {distance}")
+
+
+def test_near_field_is_off_by_default():
+    """The corpus was trained without it, so it must stay absent unless asked
+    for - including in TwoDynamic."""
+    assert HOMEOSTASIS_CONFIG["social_near_field_radius"] is None
+    assert make_env().social_near_field_radius is None
+    assert make_two_env().social_near_field_radius is None
+
+    env = make_env()
+    place_agent_at_distance(env, 1)
+    env.social_need = 0.5
+    env.step({"agent1": STAY, "agent2": STAY})
+    # Adjacent but not in contact: need rebuilds, exactly as before.
+    assert env.social_need > 0.5
+
+
+def test_near_field_satiates_at_the_scaled_rate():
+    env = make_env(social_near_field_radius=3)
+    place_agent_at_distance(env, 2)
+    env.social_need = 0.5
+
+    env.step({"agent1": STAY, "agent2": STAY})
+
+    expected = 0.5 - env.social_satiation_rate * env.social_near_satiation_scale
+    assert env.social_need == pytest.approx(expected)
+
+
+def test_near_field_scale_defaults_to_the_decks_ratio():
+    env = make_env(social_near_field_radius=3)
+    assert env.social_near_satiation_scale == pytest.approx(0.04 / 0.12)
+
+
+def test_contact_still_satiates_at_the_full_rate():
+    """The near band must not dilute the contact rate it is a fraction of."""
+    env = make_env(social_near_field_radius=3)
+    place_agent_in_contact(env)
+    env.social_need = 0.5
+
+    env.step({"agent1": STAY, "agent2": STAY})
+
+    assert env.social_need == pytest.approx(0.5 - env.social_satiation_rate)
+
+
+def test_beyond_the_near_field_the_need_still_builds():
+    env = make_env(social_near_field_radius=3)
+    place_agent_at_distance(env, 4)
+    env.social_need = 0.5
+
+    env.step({"agent1": STAY, "agent2": STAY})
+
+    expected = 0.5 + env.social_build_rate_reunion * (env.social_need_max - 0.5)
+    assert env.social_need == pytest.approx(expected)
+
+
+def test_near_field_boundary_is_inclusive():
+    for distance, satiates in ((3, True), (4, False)):
+        env = make_env(social_near_field_radius=3)
+        place_agent_at_distance(env, distance)
+        env.social_need = 0.5
+        env.step({"agent1": STAY, "agent2": STAY})
+        assert (env.social_need < 0.5) is satiates, distance
+
+
+def test_near_field_does_not_create_contact_bouts():
+    """The whole reason this is safe to run as an arm: it changes the need
+    update and nothing else. If a near-field step ever counted as contact, the
+    initiation and termination hazards would stop meaning what they mean in
+    every other run."""
+    env = make_env(social_near_field_radius=3)
+    place_agent_at_distance(env, 1)
+
+    for _ in range(50):
+        env.step({"agent1": STAY, "agent2": STAY})
+
+    assert env.is_in_contact is False
+    assert env.total_contact_steps == 0
+    assert env.contact_bout_lengths == []
+    assert env.contact_duration == 0
+    # It is a gap, and the gap clock has been running the whole time.
+    assert env.gap_duration == 50
+    assert env.latency_to_first_contact() == env.timestep_limit
+
+
+def test_near_field_does_not_apply_the_decay_scale():
+    """contact_duration is zero throughout a near-field stretch, so the band
+    pays the undecayed fraction however long the pair loiters there."""
+    env = make_env(social_near_field_radius=3, social_satiation_decay_scale=25.0)
+    place_agent_at_distance(env, 2)
+    env.social_need = 0.9
+
+    steps = []
+    for _ in range(10):
+        before = env.social_need
+        env.step({"agent1": STAY, "agent2": STAY})
+        steps.append(before - env.social_need)
+
+    assert steps[0] == pytest.approx(steps[-1])
+
+
+def test_near_field_reaches_both_agents_in_two_dynamic():
+    env = make_two_env(social_near_field_radius=3)
+    env.agent1_pos = [3, 1]
+    env.agent2_pos = [3, 3]
+    env.social_need = 0.5
+    env.social_need_2 = 0.5
+
+    env.step({"agent1": STAY, "agent2": STAY})
+
+    expected = 0.5 - env.social_satiation_rate * env.social_near_satiation_scale
+    assert env.social_need == pytest.approx(expected)
+    assert env.social_need_2 == pytest.approx(expected)
+
+
+def test_near_field_radius_must_be_at_least_one():
+    """0 would silently mean "contact only" while reading as "enabled"."""
+    with pytest.raises(ValueError, match="social_near_field_radius"):
+        make_env(social_near_field_radius=0)
+
+
+def test_near_field_flag_reaches_the_env_config():
+    from types import SimpleNamespace
+
+    from current_config_xy import get_config
+
+    args = SimpleNamespace(
+        condition="SocialHomeostasisTwoDynamic_fullobs",
+        coop_window=2,
+        randomize_loc=True,
+        randomize_miss=False,
+        l2_curr=0.01,
+        l2_inp=0,
+        num_gpus=0,
+        seed=101,
+        social_satiation_rate=None,
+        social_build_rate_reunion=None,
+        social_satiation_decay_scale=None,
+        social_near_field_radius=3.0,
+        social_near_satiation_scale=None,
+        isolation_schedule=None,
+        gae_lambda=None,
+        entropy_coeff=None,
+        num_sgd_iter=None,
+        train_batch_size=None,
+        grad_clip=None,
+    )
+    _, env_config = get_config(args)
+
+    assert env_config["social_near_field_radius"] == pytest.approx(3.0)
+    # Untouched, so the deck's ratio survives from HOMEOSTASIS_CONFIG.
+    assert env_config["social_near_satiation_scale"] == pytest.approx(0.04 / 0.12)

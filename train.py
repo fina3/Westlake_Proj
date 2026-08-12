@@ -126,6 +126,26 @@ def get_args():
         "clock resets on any gap, so leaving restores the full rate.",
     )
     parser.add_argument(
+        "--social_near_field_radius",
+        type=float,
+        default=None,
+        help="Radius in cells of the graded approach band from the 2026-07-08 "
+        "JC deck, which satiates need at distance 1..r as well as on contact. "
+        "The deck's zones are contact <1 cm, near 1-3 cm and alone >3 cm in an "
+        "8 cm field, so 3 is its equivalent here. Omit for the binary "
+        "environment every run before this used (HOMEOSTASIS_CONFIG: None). "
+        "It changes the need update only: a near-field step is still a gap, so "
+        "contact bouts and both hazards keep their existing definitions.",
+    )
+    parser.add_argument(
+        "--social_near_satiation_scale",
+        type=float,
+        default=None,
+        help="Fraction of k_s that the near band satiates at. Default is the "
+        "deck's 0.04/0.12 = 0.333. Only meaningful with "
+        "--social_near_field_radius set.",
+    )
+    parser.add_argument(
         "--isolation_schedule",
         type=str,
         choices=["random", "cycle"],

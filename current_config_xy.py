@@ -79,6 +79,24 @@ HOMEOSTASIS_CONFIG = {
     # is the point: it brackets the threshold where withdrawal stops being a
     # response to overshoot and becomes the only way to keep regulating.
     "social_satiation_decay_scale": None,
+    # Graded contact, from the 2026-07-08 JC deck (Chechang Nie), which sorts
+    # inter-agent distance into contact / near / alone and satiates each at
+    # -0.12 / -0.04 / -0.03 rather than treating contact as binary. None keeps
+    # the binary environment every run so far used, so this file stays the
+    # control; an arm passes a radius in cells on the command line
+    # (train.py --social_near_field_radius, deck equivalent 3).
+    #
+    # The scale is the deck's ratio, 0.04/0.12. It is a fraction of k_s rather
+    # than an absolute rate so that a near-field arm can be run on top of any
+    # k_s without silently re-tuning the contact rate too.
+    #
+    # It earns its place mainly with two movers: binary co-occupancy makes
+    # rendezvous an event two simultaneously moving agents can miss by one cell
+    # indefinitely. The risk is that a pair regulates in the near field and
+    # never registers a contact bout, which would hollow out the hazard panels
+    # - so the zone changes the need update only, never the bout bookkeeping.
+    "social_near_field_radius": None,
+    "social_near_satiation_scale": 0.04 / 0.12,
     # Prior isolation is simulated with the build rate above rather than looked
     # up, so these two values plus social_build_rate fix the initial need of
     # every isolation condition.
@@ -208,6 +226,8 @@ def get_config(args):
             "social_satiation_rate",
             "social_build_rate_reunion",
             "social_satiation_decay_scale",
+            "social_near_field_radius",
+            "social_near_satiation_scale",
         ):
             value = getattr(args, key, None)
             if value is not None:
