@@ -79,6 +79,14 @@ HOMEOSTASIS_CONFIG = {
     # is the point: it brackets the threshold where withdrawal stops being a
     # response to overshoot and becomes the only way to keep regulating.
     "social_satiation_decay_scale": None,
+    # R: how fast that clock unwinds while apart, exp(-1/R) per gap step. None
+    # is the instantaneous reset the 2026-08-12 K sweep ran under, and that
+    # reset is what the sweep measured - a one-step gap restored the full rate
+    # for two movement costs, so 71.5% of 5d gaps at K=25 were exactly one step
+    # against 4.3% in the flat control. With R a one-step gap buys back only
+    # 1 - exp(-1/R): 18% at R=5, 4% at R=25. Swept on the command line
+    # (train.py --social_satiation_recovery_scale) at fixed k_s and K.
+    "social_satiation_recovery_scale": None,
     # Graded contact, from the 2026-07-08 JC deck (Chechang Nie), which sorts
     # inter-agent distance into contact / near / alone and satiates each at
     # -0.12 / -0.04 / -0.03 rather than treating contact as binary. None keeps
@@ -226,6 +234,7 @@ def get_config(args):
             "social_satiation_rate",
             "social_build_rate_reunion",
             "social_satiation_decay_scale",
+            "social_satiation_recovery_scale",
             "social_near_field_radius",
             "social_near_satiation_scale",
         ):

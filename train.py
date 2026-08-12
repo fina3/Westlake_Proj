@@ -146,6 +146,17 @@ def get_args():
         "--social_near_field_radius set.",
     )
     parser.add_argument(
+        "--social_satiation_recovery_scale",
+        type=float,
+        default=None,
+        help="R: how fast the satiation clock unwinds while apart, exp(-1/R) "
+        "per gap step. Omit for the instantaneous reset (HOMEOSTASIS_CONFIG: "
+        "None), which is what the K sweep ran under and what let the policies "
+        "restore the full rate with a one-step flicker off the partner cell. "
+        "A one-step gap buys back 1 - exp(-1/R): 18% at R=5, 4% at R=25. Only "
+        "meaningful together with --social_satiation_decay_scale.",
+    )
+    parser.add_argument(
         "--isolation_schedule",
         type=str,
         choices=["random", "cycle"],

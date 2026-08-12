@@ -2877,6 +2877,46 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         self.social_satiation_decay_scale = config.get(
             "social_satiation_decay_scale", None
         )
+        # How fast that clock unwinds while apart, as its own time constant R:
+        # every gap step multiplies it by exp(-1/R). None - the default, and
+        # what the 2026-08-12 K sweep ran - means it resets to zero on any gap.
+        #
+        # That reset is what the K sweep actually measured. contact_duration
+        # returning to zero restores the undecayed rate for the price of two
+        # movement costs (~0.02 against ~0.12/step of regulation reward), so the
+        # policies stepped off the partner cell and back: 71.5% of 5d gaps were
+        # exactly one step at K=25 and 82.2% at K=100, against 4.3% flat, median
+        # gap 49 steps -> 1. The k_s*K bout budget the arms were chosen against
+        # has a two-step workaround, so nothing was withdrawing.
+        #
+        # With R a one-step gap buys back only 1 - exp(-1/R) of the clock: 63%
+        # at R = 1, 18% at R = 5, 4% at R = 25. Leaving has to last about as
+        # long as the contact did before it pays, which is the cost the budget
+        # argument assumed all along. R -> 0 is the instantaneous reset, so this
+        # is a continuous extension of the old behaviour rather than a new rule.
+        #
+        # Deliberately NOT observable. The clock is a deterministic function of
+        # the contact and gap durations the agent already sees, so a recurrent
+        # policy can carry it; adding an observation key would change the
+        # observation space and cost the comparison against the R = None arms
+        # already trained at this k_s and K.
+        self.social_satiation_recovery_scale = config.get(
+            "social_satiation_recovery_scale", None
+        )
+        if (
+            self.social_satiation_recovery_scale is not None
+            and self.social_satiation_recovery_scale <= 0
+        ):
+            raise ValueError(
+                "social_satiation_recovery_scale is a time constant in steps "
+                f"and must be > 0, got {self.social_satiation_recovery_scale!r}."
+                " Pass None for the instantaneous reset."
+            )
+        self._satiation_recovery_factor = (
+            0.0
+            if self.social_satiation_recovery_scale is None
+            else float(np.exp(-1.0 / self.social_satiation_recovery_scale))
+        )
         # Graded contact, from the 2026-07-08 JC deck. That design does not
         # treat social contact as binary: it reads the inter-agent distance and
         # sorts it into three zones - contact (<1 cm in an 8 cm field), near
@@ -3144,6 +3184,9 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
         self.social_need = float(self.initial_social_need)
         self.contact_duration = 0
         self.gap_duration = 0
+        # Separate from contact_duration because it is allowed to survive a
+        # gap - see __init__ on the recovery scale.
+        self.satiation_clock = 0.0
         self.is_in_contact = False
 
     # ------------------------------------------------------------------ #
@@ -3255,17 +3298,27 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
     def effective_satiation_rate(self):
         """k_s for the contact step about to be taken.
 
-        Read before contact_duration is incremented, so the first step of a
-        bout satiates at the full rate (l_t = 0) and the decay describes time
-        *already* spent in contact. Any gap resets contact_duration to 0, so
-        the rate a returning agent gets is the undecayed one - that reset is
-        what the sweep is about.
+        Driven by satiation_clock, not contact_duration. The two are the same
+        number under the default reset (recovery scale None), and differ once
+        the clock is allowed to unwind gradually: then it still holds most of
+        its value one step after the agent leaves, which is what stops a
+        one-step gap from buying back the full rate.
+
+        Read before the clock is advanced, so the first step of a bout from a
+        cold clock satiates at the full rate (l = 0) and the decay always
+        describes time *already* served.
+
+        Note for anyone combining this with the near field: that branch calls
+        this method too, and its "contact_duration is zero here by
+        construction" premise does not survive a recovering clock - with R set,
+        a near-field step pays the decayed fraction. The two features have
+        never been on together; decide it deliberately before they are.
         """
         if self.social_satiation_decay_scale is None:
             return self.social_satiation_rate
         return float(
             self.social_satiation_rate
-            * np.exp(-self.contact_duration / self.social_satiation_decay_scale)
+            * np.exp(-self.satiation_clock / self.social_satiation_decay_scale)
         )
 
     def in_near_field(self):
@@ -3293,6 +3346,7 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
                 self.first_contact_step = self.timesteps
 
             self.contact_duration += 1
+            self.satiation_clock += 1.0
             self.gap_duration = 0
             self.total_contact_steps += 1
 
@@ -3321,6 +3375,10 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
 
             self.gap_duration += 1
             self.contact_duration = 0
+            # The factor is 0.0 under the default, which reproduces the reset
+            # exactly; otherwise the clock keeps exp(-1/R) of itself per step
+            # apart, so a brief step off the cell restores almost nothing.
+            self.satiation_clock *= self._satiation_recovery_factor
 
         self.social_need = float(
             np.clip(self.social_need, self.social_need_min, self.social_need_max)

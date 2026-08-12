@@ -1562,3 +1562,179 @@ def test_near_field_flag_reaches_the_env_config():
     assert env_config["social_near_field_radius"] == pytest.approx(3.0)
     # Untouched, so the deck's ratio survives from HOMEOSTASIS_CONFIG.
     assert env_config["social_near_satiation_scale"] == pytest.approx(0.04 / 0.12)
+
+
+# --------------------------------------------------------------------- #
+# the satiation clock recovers instead of resetting                     #
+# --------------------------------------------------------------------- #
+#
+# The K sweep measured its own reset: contact_duration returning to zero on any
+# gap restored the undecayed rate for two movement costs, so the policies
+# flickered on and off the partner cell (71.5% of 5d gaps were exactly one step
+# at K=25, against 4.3% flat). R gives the clock its own unwinding time.
+
+RECOVERY_ARMS = (5.0, 25.0)
+
+
+def test_recovery_is_off_by_default_and_reproduces_the_reset():
+    """R = None has to be the K sweep's dynamics exactly, or those runs stop
+    being the control this sweep is measured against."""
+    env = shipped_env(social_satiation_decay_scale=25.0)
+    assert env.social_satiation_recovery_scale is None
+
+    place_agent_in_contact(env)
+    for _ in range(20):
+        env.update_homeostatic_state()
+    assert env.satiation_clock == pytest.approx(20.0)
+
+    place_agent_far_from_partner(env)
+    env.update_homeostatic_state()
+    assert env.satiation_clock == pytest.approx(0.0)
+    assert env.effective_satiation_rate() == pytest.approx(env.social_satiation_rate)
+
+
+def test_recovery_scale_rejects_non_positive_values():
+    for bad in (0, -5):
+        with pytest.raises(ValueError, match="social_satiation_recovery_scale"):
+            make_env(social_satiation_decay_scale=25.0,
+                     social_satiation_recovery_scale=bad)
+
+
+def test_a_gap_step_unwinds_the_clock_by_one_time_constant():
+    for R in RECOVERY_ARMS:
+        env = shipped_env(social_satiation_decay_scale=25.0,
+                          social_satiation_recovery_scale=R)
+        place_agent_in_contact(env)
+        for _ in range(20):
+            env.update_homeostatic_state()
+        clock = env.satiation_clock
+
+        place_agent_far_from_partner(env)
+        for gap in range(1, 41):
+            env.update_homeostatic_state()
+            assert env.satiation_clock == pytest.approx(
+                clock * np.exp(-gap / R), abs=1e-9
+            )
+
+
+def test_a_one_step_flicker_no_longer_restores_the_rate():
+    """The whole point. Under the reset a single step off the cell brought the
+    rate back to k_s; under R it buys back only 1 - exp(-1/R)."""
+    K = 25.0
+    for R in RECOVERY_ARMS:
+        env = shipped_env(social_satiation_decay_scale=K,
+                          social_satiation_recovery_scale=R)
+        place_agent_in_contact(env)
+        for _ in range(25):
+            env.update_homeostatic_state()
+        decayed = env.effective_satiation_rate()
+
+        place_agent_far_from_partner(env)
+        env.update_homeostatic_state()
+        place_agent_in_contact(env)
+        after_flicker = env.effective_satiation_rate()
+
+        full = env.social_satiation_rate
+        # Strictly better than staying, strictly worse than a cold clock: the
+        # flicker has to be worth something or the agent can never recover,
+        # and worth little or it is the exploit again.
+        assert decayed < after_flicker < full
+        recovered_fraction = (after_flicker - decayed) / (full - decayed)
+        assert recovered_fraction < 0.25, (
+            f"R={R:g} still hands back {recovered_fraction:.0%} of the rate "
+            "for one step off the cell"
+        )
+
+
+def test_recovering_the_full_rate_takes_time_apart():
+    """A cold clock costs roughly the time the bout did, which is the cost the
+    k_s*K bout budget assumed all along."""
+    K, R = 25.0, 25.0
+    env = shipped_env(social_satiation_decay_scale=K,
+                      social_satiation_recovery_scale=R)
+    place_agent_in_contact(env)
+    for _ in range(25):
+        env.update_homeostatic_state()
+
+    place_agent_far_from_partner(env)
+    steps = 0
+    while env.effective_satiation_rate() < 0.95 * env.social_satiation_rate:
+        env.update_homeostatic_state()
+        steps += 1
+        assert steps < 1000
+    assert steps > 20, "a short gap should not buy a cold clock at R = 25"
+
+
+def test_recovery_does_nothing_without_a_decay_scale():
+    """R alone must not change the flat environment: every run in results/ that
+    predates the decay has to stay reproducible."""
+    env = shipped_env(social_satiation_recovery_scale=5.0)
+    place_agent_in_contact(env)
+    for _ in range(30):
+        before = env.social_need
+        env.update_homeostatic_state()
+        assert before - env.social_need == pytest.approx(
+            env.social_satiation_rate, abs=1e-12
+        )
+
+
+def test_recovery_does_not_move_the_initial_need_ladder():
+    for R in RECOVERY_ARMS:
+        env = shipped_env(social_satiation_decay_scale=25.0,
+                          social_satiation_recovery_scale=R)
+        for days, expected in SHIPPED_INITIAL_NEED.items():
+            assert env.get_initial_need(days) == pytest.approx(expected, abs=1e-3)
+
+
+def test_two_dynamic_shares_the_recovering_clock():
+    """The subclass delegates reset and update to the parent, so the clock has
+    to arrive intact - and both agents must satiate at the same rate, since the
+    clock is a property of the dyad's contact, not of one agent."""
+    config = dict(HOMEOSTASIS_CONFIG)
+    config.update(ts=300, height=8, width=8,
+                  social_satiation_decay_scale=25.0,
+                  social_satiation_recovery_scale=25.0)
+    env = SocialHomeostasisTwoDynamic_fullobs(config=config)
+    env.reset()
+    assert env.satiation_clock == pytest.approx(0.0)
+
+    env.agent1_pos = list(env.agent2_pos)
+    before1, before2 = env.social_need, env.social_need_2
+    rate = env.effective_satiation_rate()
+    env.update_homeostatic_state()
+
+    assert before1 - env.social_need == pytest.approx(rate, abs=1e-12)
+    assert before2 - env.social_need_2 == pytest.approx(rate, abs=1e-12)
+    assert env.satiation_clock == pytest.approx(1.0)
+
+
+def test_recovery_scale_reaches_env_config_from_the_command_line():
+    from types import SimpleNamespace
+
+    from current_config_xy import get_config
+
+    args = SimpleNamespace(
+        condition="SocialHomeostasis_fullobs",
+        coop_window=2,
+        randomize_loc=True,
+        randomize_miss=False,
+        l2_curr=0.01,
+        l2_inp=0,
+        num_gpus=0,
+        seed=101,
+        social_satiation_rate=None,
+        social_build_rate_reunion=None,
+        social_satiation_decay_scale=25.0,
+        social_satiation_recovery_scale=5.0,
+        social_near_field_radius=None,
+        social_near_satiation_scale=None,
+        isolation_schedule=None,
+        gae_lambda=None,
+        entropy_coeff=None,
+        num_sgd_iter=None,
+        train_batch_size=None,
+        grad_clip=None,
+    )
+    _, env_config = get_config(args)
+    assert env_config["social_satiation_decay_scale"] == pytest.approx(25.0)
+    assert env_config["social_satiation_recovery_scale"] == pytest.approx(5.0)

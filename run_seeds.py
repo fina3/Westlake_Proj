@@ -21,6 +21,9 @@ about the results depends on this choice.
         --results_root ./results/kb_sweep   # the slide-44 build-rate sweep
     python run_seeds.py --kdecay 25 50 100 --seeds 101 \
         --results_root ./results/kdecay_sweep   # slide 57, diminishing satiation
+    python run_seeds.py --krec 5 25 --hold social_satiation_decay_scale=25 \
+        --seeds 101 --train_iter 2000 \
+        --results_root ./results/krec_sweep   # the clock recovers, K held at 25
     python run_seeds.py --lam 1.0 0.95 --seeds 101 102 --train_iter 1500 \
         --results_root ./results/lambda_ablation   # HYPERPARAMETERS.md 5.1
     python run_seeds.py --condition SocialHomeostasisTwoDynamic_fullobs \
@@ -73,6 +76,28 @@ def parse_args():
         help="K arms to sweep (social_satiation_decay_scale) under K_<value>/, "
         "the slide-57 diminishing-satiation experiment. Mutually exclusive "
         "with --ks and --kb: K only means anything relative to a fixed k_s.",
+    )
+    p.add_argument(
+        "--krec",
+        type=float,
+        nargs="+",
+        default=None,
+        help="R arms to sweep (social_satiation_recovery_scale) under R_<value>/: "
+        "how fast the satiation clock unwinds while apart. Only meaningful with "
+        "a decay scale held fixed, so pass it with "
+        "--hold social_satiation_decay_scale=<K>. Its control arm is R = None, "
+        "the instantaneous reset, which is the existing K_<K> run of the kdecay "
+        "sweep at the same k_s, seed and iteration count.",
+    )
+    p.add_argument(
+        "--hold",
+        nargs="+",
+        default=None,
+        metavar="KEY=VALUE",
+        help="extra train.py flags appended to every arm, e.g. "
+        "--hold social_satiation_decay_scale=25. For the parameter a sweep "
+        "holds fixed while varying another, so the constant is recorded on the "
+        "command line and in params.json rather than edited into the config.",
     )
     p.add_argument(
         "--lam",
@@ -169,6 +194,7 @@ def main():
         ("ks", "--social_satiation_rate", args.ks),
         ("kb", "--social_build_rate_reunion", args.kb),
         ("K", "--social_satiation_decay_scale", args.kdecay),
+        ("R", "--social_satiation_recovery_scale", args.krec),
         ("lam", "--gae_lambda", args.lam),
         ("near", "--social_near_field_radius", args.near),
     )
@@ -182,6 +208,15 @@ def main():
     # <results_root>/seed_<n>/ layout every earlier sweep used.
     swept_prefix, swept_flag, arms = requested[0] if requested else (
         "kb", "--social_build_rate_reunion", [None])
+
+    held = []
+    for item in args.hold or []:
+        if "=" not in item:
+            sys.exit(f"--hold takes KEY=VALUE, got {item!r}")
+        key, value = item.split("=", 1)
+        if key.lstrip("-") == swept_flag.lstrip("-"):
+            sys.exit(f"--hold {key} is also the swept parameter - pick one.")
+        held += [f"--{key.lstrip('-')}", value]
 
     os.makedirs(args.results_root, exist_ok=True)
 
@@ -226,6 +261,7 @@ def main():
                 ]
                 if rate is not None:
                     cmd += [swept_flag, repr(float(rate))]
+                cmd += held
 
                 summary.write(f"[{stamp()}] {label} start -> {log_path}\n")
                 with open(log_path, "w") as log:
