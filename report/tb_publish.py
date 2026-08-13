@@ -147,6 +147,45 @@ def write_within_bout(writer, panel_dir):
     return tags
 
 
+def write_contact_memory(writer, panel_dir):
+    """The satiation clock and the rate it leaves, along episode time.
+
+    The state the decaying k_s reads, replayed from the cached contact traces -
+    see report/contact_memory.py. Its step axis is time from reunion in episode
+    steps, the same genuine within-episode series as the hazard curves, so it
+    overlays on them directly.
+
+    Both are published because they answer different questions: the clock is
+    what the environment is doing, and the retained fraction is what the agent
+    gets for it - the number a flicker exists to protect.
+    """
+    if not os.path.exists(os.path.join(panel_dir, "rollouts.npz")):
+        return set()
+
+    from contact_memory import CONDS, memory_table
+
+    table = memory_table(panel_dir)
+    tags = set()
+    for cond in CONDS:
+        r = table[cond]
+        for tag, series in (("contact_memory", r["clock"]),
+                            ("satiation_rate_frac", r["rate_frac"])):
+            full = f"{tag}/{cond}"
+            for step, value in enumerate(series):
+                writer.add_scalar(full, float(value), global_step=step)
+            tags.add(full)
+
+    r = table["5d"]
+    writer.add_text(
+        "contact_memory/constants",
+        f"k_s {r['k_s']:g} | K {r['K']} | R {r['R']} | "
+        f"5d peak clock {r['peak_clock']:.1f} steps | "
+        f"mean rate while in contact {100 * r['rate_frac_in_contact']:.0f}% of k_s",
+        global_step=0,
+    )
+    return tags
+
+
 def publish(panel_dir, tb_root, scalars=True):
     pngs = sorted(glob.glob(os.path.join(panel_dir, "*.png")))
     summary_path = os.path.join(panel_dir, "summary.json")
@@ -173,6 +212,7 @@ def publish(panel_dir, tb_root, scalars=True):
             tags, skipped = write_scalars(writer, json.load(fh))
     if scalars:
         tags |= write_within_bout(writer, panel_dir)
+        tags |= write_contact_memory(writer, panel_dir)
     writer.close()
     return name, len(pngs), len(tags), skipped, logdir
 
