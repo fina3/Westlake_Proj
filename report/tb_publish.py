@@ -104,6 +104,49 @@ def write_scalars(writer, summary):
     return tags, skipped
 
 
+def write_within_bout(writer, panel_dir):
+    """The hazard on the axis the slide-57 change acts on, from the rollouts.
+
+    The h_c above bins by time from reunion. That is the right axis for "does
+    the agent leave more readily later in the episode" and the wrong one for
+    "does it leave more readily the longer this bout has lasted", which is what
+    a k_s decaying in bout time predicts. Both belong here, under names that
+    say which is which.
+
+    The step axis is elapsed steps within the bout, in bins of 5 - a genuine
+    within-bout series, so the slider means what it usually means. The fitted
+    slope, the bout counts and the one-step-gap fraction are single numbers per
+    condition and go in as text rather than as four points on a step axis, for
+    the same reason the per-condition summaries do.
+    """
+    cache = os.path.join(panel_dir, "rollouts.npz")
+    if not os.path.exists(cache):
+        return set()
+
+    from within_bout_hazard import CONDS, bout_table
+
+    table = bout_table(panel_dir)
+    tags = set()
+    for cond in CONDS:
+        r = table[cond]
+        tag = f"within_bout_hazard_term/{cond}"
+        for center, h in zip(r["centers"], r["hazard"]):
+            if np.isfinite(h):
+                writer.add_scalar(tag, float(h), global_step=int(center))
+        tags.add(tag)
+
+        slope = "n/a" if r["slope"] is None else f"{r['slope']:+.3f}"
+        writer.add_text(
+            f"within_bout/{cond}",
+            f"slope per 100 steps {slope} over {r['n_bins']} bins | "
+            f"{r['n_bouts']} bouts, median {r['median_bout']:.0f} steps | "
+            f"one-step gaps {100 * r['one_step_gap_frac']:.1f}%, "
+            f"median gap {r['median_gap']:.0f} steps",
+            global_step=0,
+        )
+    return tags
+
+
 def publish(panel_dir, tb_root, scalars=True):
     pngs = sorted(glob.glob(os.path.join(panel_dir, "*.png")))
     summary_path = os.path.join(panel_dir, "summary.json")
@@ -128,6 +171,8 @@ def publish(panel_dir, tb_root, scalars=True):
     if has_summary:
         with open(summary_path) as fh:
             tags, skipped = write_scalars(writer, json.load(fh))
+    if scalars:
+        tags |= write_within_bout(writer, panel_dir)
     writer.close()
     return name, len(pngs), len(tags), skipped, logdir
 

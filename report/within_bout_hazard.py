@@ -87,46 +87,6 @@ def slope_per_100(centers, h, at_risk):
     return slope * 100, int(ok.sum())
 
 
-rows = {}
-for name, d in RUNS:
-    path = os.path.join(d, "rollouts.npz")
-    if not os.path.exists(path):
-        continue
-    z = np.load(path)
-    rows[name] = {}
-    for cond in CONDS:
-        key = f"contact_{cond.rstrip('d')}"
-        if key not in z:
-            key = [k for k in z.files if k.startswith("contact_") and k.endswith(cond.rstrip("d"))][0]
-        traces = z[key].astype(bool)
-        bouts = [b for ep in traces for b in bouts_from(ep)]
-        centers, h, at_risk = hazard_by_duration(bouts)
-        s, nb = slope_per_100(centers, h, at_risk)
-        rows[name][cond] = dict(
-            slope=s, nbins=nb, nbouts=len(bouts),
-            median_len=float(np.median([b[0] for b in bouts])),
-            h=h, centers=centers, at_risk=at_risk,
-        )
-
-print("WITHIN-BOUT termination hazard, slope per 100 steps")
-print("(positive = the longer the agent has been in contact, the likelier it leaves)")
-print("%-15s %9s %9s %9s %9s" % ("arm", *CONDS))
-for name in rows:
-    cells = []
-    for c in CONDS:
-        s = rows[name][c]["slope"]
-        cells.append("%9.3f" % s if s is not None else "      n/a")
-    print("%-15s %s" % (name, " ".join(cells)))
-
-print()
-print("hazard at the first three bins (l = 2.5 / 7.5 / 12.5 steps), 5d condition")
-print("%-15s %8s %8s %8s   median bout  bouts" % ("arm", "l=2.5", "l=7.5", "l=12.5"))
-for name in rows:
-    r = rows[name]["5d"]
-    vals = [("%8.3f" % v if np.isfinite(v) else "     n/a") for v in r["h"][:3]]
-    print("%-15s %s   %10.1f  %5d" % (name, " ".join(vals), r["median_len"], r["nbouts"]))
-
-
 def run_lengths(trace, value):
     out, i, n = [], 0, len(trace)
     while i < n:
@@ -141,17 +101,87 @@ def run_lengths(trace, value):
     return out
 
 
-print()
-print("5d gaps between bouts - a one-step gap fully resets the satiation clock")
-print("%-15s %8s %8s %8s %8s %11s"
-      % ("arm", "gap=1", "gap=2", "gap 3-5", "gap>5", "median gap"))
-for name, d in RUNS:
-    path = os.path.join(d, "rollouts.npz")
-    if not os.path.exists(path):
-        continue
-    traces = np.load(path)["contact_5"].astype(int)
-    g = np.array([x for ep in traces for x in run_lengths(ep, 0)])
-    print("%-15s %7.1f%% %7.1f%% %7.1f%% %7.1f%% %11.0f"
-          % (name, 100 * (g == 1).mean(), 100 * (g == 2).mean(),
-             100 * ((g >= 3) & (g <= 5)).mean(), 100 * (g > 5).mean(),
-             np.median(g)))
+def bout_table(panel_dir):
+    """Per condition: centers, hazard, at-risk steps, slope, bout stats.
+
+    The importable form of the report below - report/tb_publish.py calls
+    this so one command publishes the panels and these curves together.
+    """
+    z = np.load(os.path.join(panel_dir, "rollouts.npz"))
+    out = {}
+    for cond in CONDS:
+        traces = z[f"contact_{cond.rstrip('d')}"].astype(bool)
+        bouts = [b for ep in traces for b in bouts_from(ep)]
+        centers, h, at_risk = hazard_by_duration(bouts)
+        slope, nbins = slope_per_100(centers, h, at_risk)
+        gaps = np.array([x for ep in traces.astype(int)
+                         for x in run_lengths(ep, 0)])
+        out[cond] = dict(
+            centers=centers, hazard=h, at_risk=at_risk, slope=slope,
+            n_bins=nbins, n_bouts=len(bouts),
+            median_bout=float(np.median([b[0] for b in bouts])) if bouts else float("nan"),
+            one_step_gap_frac=float((gaps == 1).mean()) if len(gaps) else float("nan"),
+            median_gap=float(np.median(gaps)) if len(gaps) else float("nan"),
+        )
+    return out
+
+
+def main():
+    rows = {}
+    for name, d in RUNS:
+        path = os.path.join(d, "rollouts.npz")
+        if not os.path.exists(path):
+            continue
+        z = np.load(path)
+        rows[name] = {}
+        for cond in CONDS:
+            key = f"contact_{cond.rstrip('d')}"
+            if key not in z:
+                key = [k for k in z.files if k.startswith("contact_") and k.endswith(cond.rstrip("d"))][0]
+            traces = z[key].astype(bool)
+            bouts = [b for ep in traces for b in bouts_from(ep)]
+            centers, h, at_risk = hazard_by_duration(bouts)
+            s, nb = slope_per_100(centers, h, at_risk)
+            rows[name][cond] = dict(
+                slope=s, nbins=nb, nbouts=len(bouts),
+                median_len=float(np.median([b[0] for b in bouts])),
+                h=h, centers=centers, at_risk=at_risk,
+            )
+
+    print("WITHIN-BOUT termination hazard, slope per 100 steps")
+    print("(positive = the longer the agent has been in contact, the likelier it leaves)")
+    print("%-15s %9s %9s %9s %9s" % ("arm", *CONDS))
+    for name in rows:
+        cells = []
+        for c in CONDS:
+            s = rows[name][c]["slope"]
+            cells.append("%9.3f" % s if s is not None else "      n/a")
+        print("%-15s %s" % (name, " ".join(cells)))
+
+    print()
+    print("hazard at the first three bins (l = 2.5 / 7.5 / 12.5 steps), 5d condition")
+    print("%-15s %8s %8s %8s   median bout  bouts" % ("arm", "l=2.5", "l=7.5", "l=12.5"))
+    for name in rows:
+        r = rows[name]["5d"]
+        vals = [("%8.3f" % v if np.isfinite(v) else "     n/a") for v in r["h"][:3]]
+        print("%-15s %s   %10.1f  %5d" % (name, " ".join(vals), r["median_len"], r["nbouts"]))
+
+
+    print()
+    print("5d gaps between bouts - a one-step gap fully resets the satiation clock")
+    print("%-15s %8s %8s %8s %8s %11s"
+          % ("arm", "gap=1", "gap=2", "gap 3-5", "gap>5", "median gap"))
+    for name, d in RUNS:
+        path = os.path.join(d, "rollouts.npz")
+        if not os.path.exists(path):
+            continue
+        traces = np.load(path)["contact_5"].astype(int)
+        g = np.array([x for ep in traces for x in run_lengths(ep, 0)])
+        print("%-15s %7.1f%% %7.1f%% %7.1f%% %7.1f%% %11.0f"
+              % (name, 100 * (g == 1).mean(), 100 * (g == 2).mean(),
+                 100 * ((g >= 3) & (g <= 5)).mean(), 100 * (g > 5).mean(),
+                 np.median(g)))
+
+
+if __name__ == "__main__":
+    main()
