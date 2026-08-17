@@ -222,6 +222,20 @@ def write_social_need(writer, panel_dir):
             f"replay err {r['max_final_err']:.1e}",
             global_step=0,
         )
+
+    # The same score on the axis the experiment varies: one point per isolation
+    # condition, stepped by the day itself (0, 1, 3, 5), so a run is a single
+    # line across days rather than four separate cards. This is the mean-need
+    # counterpart of the 08_initial_need panel, which plots only where N
+    # started. The step axis is days here and episode steps above - the tag
+    # names say which, and the two never share a card.
+    for tag, key in (("mean_social_need/by_day", "mean_need"),
+                     ("mean_social_need_abs_error/by_day", "mean_abs_error")):
+        for cond in CONDS:
+            writer.add_scalar(
+                tag, float(table[cond][key]), global_step=int(cond.rstrip("d"))
+            )
+        tags.add(tag)
     return tags
 
 
