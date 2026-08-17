@@ -34,6 +34,17 @@ import numpy as np
 
 CONDS = ["0d", "1d", "3d", "5d"]
 
+# The last stretch of the episode, taken as "after the recovery transient".
+# 100 of 300 steps, chosen because the slowest arm's 5d condition reaches the
+# recovery threshold by step 95 on average - so the window starts after even
+# that one has settled, and no arm gets credit for a shorter descent here.
+SETTLE_WINDOW = 100
+
+# "Recovered" = within this much of the set point. Any threshold is a
+# convention; this one is far enough above the noise floor that the 0d
+# condition, which starts at the set point, reads 0 steps.
+RECOVERY_MARGIN = 0.05
+
 DEFAULTS = {
     "social_satiation_rate": 0.01,
     "social_satiation_decay_scale": None,
@@ -115,8 +126,26 @@ def need_table(panel_dir):
                 for i in range(contacts.shape[0])
             ]
         )
+        # The episode mean confounds two things: how far N started from the
+        # set point, which is the condition, and how well it is held once the
+        # agent gets there, which is the policy. They separate cleanly - the
+        # settled mean is flat across conditions where the episode mean rises -
+        # so both are reported and the rise in the episode mean is read as the
+        # descent it is, not as regulation degrading with isolation.
+        settled = traces[:, -SETTLE_WINDOW:]
+        reached = traces <= c["social_set_point"] + RECOVERY_MARGIN
+        ever = reached.any(axis=1)
+        steps = np.argmax(reached, axis=1)[ever]
+
         table[cond] = dict(
             need=traces.mean(axis=0),
+            settled_mean=float(settled.mean()),
+            settled_abs_error=float(np.abs(settled - c["social_set_point"]).mean()),
+            recovery_steps=float(steps.mean()) if ever.any() else float("nan"),
+            # Episodes that never got within the margin: their recovery time is
+            # censored, not zero, so it is reported as a count rather than
+            # folded into the mean above.
+            n_never_recovered=int((~ever).sum()),
             # The score: mean N over every step of every episode in the
             # condition, and its distance from the set point, which is what
             # the reward is actually paid on.
@@ -146,19 +175,20 @@ RUNS = [
 
 
 def main():
-    print("mean social need, 5d condition (set point in brackets)")
-    print("%-17s %6s %6s %10s %10s %10s %12s"
-          % ("arm", "K", "R", "mean N", "|N-sp|", "final N", "replay err"))
+    print("social need by isolation condition, per arm (set point 0.2)")
+    print("%-17s %5s %9s %9s %9s %9s"
+          % ("arm", "cond", "init N", "mean N", "settled", "recovery"))
     for name, d in RUNS:
         if not os.path.exists(os.path.join(d, "rollouts.npz")):
             continue
-        t = need_table(d)["5d"]
-        print("%-17s %6s %6s %10.4f %10.4f %10.4f %12.2e"
-              % (name,
-                 "-" if t["K"] is None else f"{t['K']:g}",
-                 "-" if t["R"] is None else f"{t['R']:g}",
-                 t["mean_need"], t["mean_abs_error"], t["final_need"],
-                 t["max_final_err"]))
+        table = need_table(d)
+        for cond in CONDS:
+            t = table[cond]
+            never = "" if not t["n_never_recovered"] else f"  ({t['n_never_recovered']} never)"
+            print("%-17s %5s %9.3f %9.4f %9.4f %9.1f%s"
+                  % (name, cond, t["initial_need"], t["mean_need"],
+                     t["settled_mean"], t["recovery_steps"], never))
+        print()
 
 
 if __name__ == "__main__":

@@ -203,7 +203,7 @@ def write_social_need(writer, panel_dir):
     if not os.path.exists(os.path.join(panel_dir, "rollouts.npz")):
         return set()
 
-    from social_need import CONDS, need_table
+    from social_need import CONDS, SETTLE_WINDOW, need_table
 
     table = need_table(panel_dir)
     tags = set()
@@ -219,6 +219,9 @@ def write_social_need(writer, panel_dir):
             f"mean N {r['mean_need']:.4f} | mean |N - set point| "
             f"{r['mean_abs_error']:.4f} | initial {r['initial_need']:.4f} -> "
             f"final {r['final_need']:.4f} | set point {r['set_point']:g} | "
+            f"settled {r['settled_mean']:.4f} over the last {SETTLE_WINDOW} "
+            f"steps | recovery {r['recovery_steps']:.0f} steps "
+            f"({r['n_never_recovered']} episodes never) | "
             f"replay err {r['max_final_err']:.1e}",
             global_step=0,
         )
@@ -230,7 +233,13 @@ def write_social_need(writer, panel_dir):
     # started. The step axis is days here and episode steps above - the tag
     # names say which, and the two never share a card.
     for tag, key in (("mean_social_need/by_day", "mean_need"),
-                     ("mean_social_need_abs_error/by_day", "mean_abs_error")):
+                     ("mean_social_need_abs_error/by_day", "mean_abs_error"),
+                     # The episode mean rises with the day because N starts
+                     # further from the set point, not because regulation
+                     # degrades; these two say so. The settled mean is flat
+                     # across days, and the recovery time carries the rise.
+                     ("settled_social_need/by_day", "settled_mean"),
+                     ("recovery_steps/by_day", "recovery_steps")):
         for cond in CONDS:
             writer.add_scalar(
                 tag, float(table[cond][key]), global_step=int(cond.rstrip("d"))
