@@ -3512,6 +3512,16 @@ class SocialHomeostasis_fullobs(MultiAgentEnv):
                 float(np.mean(self.distance_history)) if self.distance_history else 0.0
             ),
             "final_social_need": self.social_need,
+            # Mean of N over the episode, not of the endpoints: initial and
+            # final need say where a trajectory started and stopped, and two
+            # policies with the same endpoints can sit at very different
+            # distances from the set point in between. This is the one that
+            # moves with how well the need is regulated throughout.
+            "mean_social_need": (
+                float(np.mean(self.social_need_history))
+                if self.social_need_history
+                else float(self.social_need)
+            ),
         }
         return {"agent1": metrics, "agent2": {}}
 
@@ -3986,6 +3996,11 @@ class SocialHomeostasisTwoDynamic_fullobs(SocialHomeostasis_fullobs):
         info = super().build_info()
         agent2_metrics = dict(info["agent1"])
         agent2_metrics["final_social_need"] = self.social_need_2
+        agent2_metrics["mean_social_need"] = (
+            float(np.mean(self.social_need_history_2))
+            if self.social_need_history_2
+            else float(self.social_need_2)
+        )
         info["agent2"] = agent2_metrics
         return info
 

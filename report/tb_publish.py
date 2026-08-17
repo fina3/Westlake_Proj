@@ -186,6 +186,45 @@ def write_contact_memory(writer, panel_dir):
     return tags
 
 
+def write_social_need(writer, panel_dir):
+    """N itself along episode time, plus the mean-need score per condition.
+
+    The training callbacks only ever published the endpoints - initial need at
+    reunion and final need at the last step - and RLlib's "_mean" on those is a
+    mean across episodes, not across the episode. This is the other one: mean N
+    over every step, on the same episode-time axis as the hazard and clock
+    curves so all three overlay.
+
+    Replayed from the cached contact traces, exactly - see report/social_need.py,
+    which checks itself against the env's own final need per episode. The check
+    goes in as text with the score, because a series whose replay has drifted is
+    worth knowing about at the point of reading it.
+    """
+    if not os.path.exists(os.path.join(panel_dir, "rollouts.npz")):
+        return set()
+
+    from social_need import CONDS, need_table
+
+    table = need_table(panel_dir)
+    tags = set()
+    for cond in CONDS:
+        r = table[cond]
+        full = f"social_need/{cond}"
+        for step, value in enumerate(r["need"]):
+            writer.add_scalar(full, float(value), global_step=step)
+        tags.add(full)
+
+        writer.add_text(
+            f"social_need_score/{cond}",
+            f"mean N {r['mean_need']:.4f} | mean |N - set point| "
+            f"{r['mean_abs_error']:.4f} | initial {r['initial_need']:.4f} -> "
+            f"final {r['final_need']:.4f} | set point {r['set_point']:g} | "
+            f"replay err {r['max_final_err']:.1e}",
+            global_step=0,
+        )
+    return tags
+
+
 def publish(panel_dir, tb_root, scalars=True):
     pngs = sorted(glob.glob(os.path.join(panel_dir, "*.png")))
     summary_path = os.path.join(panel_dir, "summary.json")
@@ -213,6 +252,7 @@ def publish(panel_dir, tb_root, scalars=True):
     if scalars:
         tags |= write_within_bout(writer, panel_dir)
         tags |= write_contact_memory(writer, panel_dir)
+        tags |= write_social_need(writer, panel_dir)
     writer.close()
     return name, len(pngs), len(tags), skipped, logdir
 
