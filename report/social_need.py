@@ -152,6 +152,14 @@ def need_table(panel_dir):
             mean_need=float(traces.mean()),
             mean_abs_error=float(np.abs(traces - c["social_set_point"]).mean()),
             final_need=float(final.mean()),
+            # Across episodes, so the number can be quoted with an interval
+            # rather than as a point read off a training curve. n is the
+            # episodes per condition in the rollout, 60 by default.
+            final_sem=float(final.std(ddof=1) / np.sqrt(final.size)),
+            settled_sem=float(
+                settled.mean(axis=1).std(ddof=1) / np.sqrt(settled.shape[0])
+            ),
+            n_episodes=int(final.size),
             initial_need=float(initial.mean()),
             max_final_err=float(np.abs(traces[:, -1] - final).max()),
             set_point=c["social_set_point"],

@@ -218,7 +218,8 @@ def write_social_need(writer, panel_dir):
             f"social_need_score/{cond}",
             f"mean N {r['mean_need']:.4f} | mean |N - set point| "
             f"{r['mean_abs_error']:.4f} | initial {r['initial_need']:.4f} -> "
-            f"final {r['final_need']:.4f} | set point {r['set_point']:g} | "
+            f"final {r['final_need']:.4f} +/- {r['final_sem']:.4f} "
+            f"(n={r['n_episodes']}) | set point {r['set_point']:g} | "
             f"settled {r['settled_mean']:.4f} over the last {SETTLE_WINDOW} "
             f"steps | recovery {r['recovery_steps']:.0f} steps "
             f"({r['n_never_recovered']} episodes never) | "
@@ -239,7 +240,12 @@ def write_social_need(writer, panel_dir):
                      # degrades; these two say so. The settled mean is flat
                      # across days, and the recovery time carries the rise.
                      ("settled_social_need/by_day", "settled_mean"),
-                     ("recovery_steps/by_day", "recovery_steps")):
+                     ("recovery_steps/by_day", "recovery_steps"),
+                     # The quotable version of what the training curve's
+                     # final_social_need_mean gestures at: same quantity, but
+                     # split by condition, at a checkpoint matched across arms,
+                     # over a fixed 60 episodes rather than a trailing window.
+                     ("final_social_need/by_day", "final_need")):
         for cond in CONDS:
             writer.add_scalar(
                 tag, float(table[cond][key]), global_step=int(cond.rstrip("d"))
