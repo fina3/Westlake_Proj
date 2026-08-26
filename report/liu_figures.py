@@ -54,6 +54,7 @@ from analyze_social_policy import (
     apply_trained_env_config,
     find_best_checkpoint,
     force_condition,
+    trained_model,
 )
 from hazard_stats import fit_decay, fit_line, wilson_ci
 from current_config_xy import get_config, resolve_seed
@@ -147,6 +148,16 @@ def get_args():
     p.add_argument("--randomize_loc", type=bool, default=True)
     p.add_argument("--randomize_miss", type=bool, default=False)
     p.add_argument("--seed", type=int, default=None)
+    p.add_argument(
+        "--model",
+        type=str,
+        choices=["rnn2", "mlp2"],
+        default=None,
+        help="policy network to rebuild before restoring. Leave unset: it is "
+        "read from the checkpoint's own params.json, the same way the "
+        "homeostasis rates are, so it cannot be forgotten or mismatched. Pass "
+        "it only for a checkpoint whose params.json predates the key.",
+    )
     p.add_argument(
         "--social_satiation_rate",
         type=float,
@@ -972,6 +983,16 @@ def main():
         np.random.seed(seed)
         torch.manual_seed(seed)
         print(f"\nrollout seed          : {seed}")
+
+        # Resolve the architecture before get_config reads args.model, so the
+        # checkpoint's own record wins over the rnn2 default exactly as its
+        # rates do. An explicit --model still overrides, for a params.json
+        # written before the key existed.
+        if args.model is None:
+            args.model = trained_model(args.checkpoint_dir) or "rnn2"
+            print(f"model                 : {args.model} (from params.json)")
+        else:
+            print(f"model                 : {args.model} (forced on the command line)")
 
         config, env_config = get_config(args)
         # The panels have to be rendered under the dynamics the policy was

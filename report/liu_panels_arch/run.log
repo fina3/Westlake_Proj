@@ -1,0 +1,10 @@
+[15:00:54] pid 32968 sid 32966 rollout_seed 7777 ckpt checkpoint_001500 episodes 60/condition
+[15:00:54] rnn_lam1_seed101 start -> /Users/agata/Westlake_Proj/report/liu_panels_arch/rnn_lam1_seed101
+[15:01:30] rnn_lam1_seed101 exit 0
+[15:01:30] rnn_lam1_seed102 start -> /Users/agata/Westlake_Proj/report/liu_panels_arch/rnn_lam1_seed102
+[15:02:07] rnn_lam1_seed102 exit 0
+[15:02:07] mlp_lam1_seed101 start -> /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101
+[15:02:43] mlp_lam1_seed101 exit 0
+[15:02:43] mlp_lam1_seed102 start -> /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102
+[15:03:20] mlp_lam1_seed102 exit 0
+[15:03:20] all cells done

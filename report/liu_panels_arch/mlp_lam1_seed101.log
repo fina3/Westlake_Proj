@@ -1,0 +1,135 @@
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+/Users/agata/miniconda3/envs/marl/lib/python3.10/site-packages/ray/air/_internal/remote_storage.py:4: UserWarning: pkg_resources is deprecated as an API. See https://setuptools.pypa.io/en/latest/pkg_resources.html. The pkg_resources package is slated for removal as early as 2025-11-30. Refrain from using this package or pin to Setuptools<81.
+  from pkg_resources import packaging
+I0813 15:02:12.351992  971726 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:12.362451  971753 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:12.999275  971828 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:13.010582  971854 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+2026-08-13 15:02:13,220	INFO worker.py:1538 -- Started a local Ray instance.
+I0813 15:02:14.834268  971623 fork_posix.cc:71] Other threads are currently calling into gRPC, skipping fork() handlers
+I0813 15:02:14.843406  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843477  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843489  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843497  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843505  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843511  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843517  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843523  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843529  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843535  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843541  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843548  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843554  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843560  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843566  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843572  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843578  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843584  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843590  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843596  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843601  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843607  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843613  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843619  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843656  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843661  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843666  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843684  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843705  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843711  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843716  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843724  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843727  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843731  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843734  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843738  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843741  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843744  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843748  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843751  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843754  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843757  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843761  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843765  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843769  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843772  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843776  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843779  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843782  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843786  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843789  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843792  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843795  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843798  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843801  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843804  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843807  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843812  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843816  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843821  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843836  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:14.843840  972500 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+2026-08-13 15:02:15,613	INFO algorithm.py:501 -- Current log_level is WARN. For more information, set 'log_level': 'INFO' / 'DEBUG' or use the -v and -vv flags.
+2026-08-13 15:02:15,617	WARNING env.py:247 -- Your MultiAgentEnv <SocialHomeostasis_fullobs instance> does not have some or all of the needed base-class attributes! Make sure you call `super().__init__` from within your MutiAgentEnv's constructor. This will raise an error in the future.
+/Users/agata/miniconda3/envs/marl/lib/python3.10/site-packages/gym/core.py:172: DeprecationWarning: [33mWARN: Function `env.seed(seed)` is marked as deprecated and will be removed in the future. Please use `env.reset(seed=seed) instead.[0m
+  deprecation(
+2026-08-13 15:02:15,620	WARNING catalog.py:637 -- Custom ModelV2 should accept all custom options as **kwargs, instead of expecting them in config['custom_model_config']!
+2026-08-13 15:02:15,627	WARNING catalog.py:637 -- Custom ModelV2 should accept all custom options as **kwargs, instead of expecting them in config['custom_model_config']!
+2026-08-13 15:02:15,629	WARNING util.py:66 -- Install gputil for GPU system monitoring.
+2026-08-13 15:02:15,633	WARNING algorithm_config.py:488 -- Cannot create PPOConfig from given `config_dict`! Property __stdout_file__ not supported.
+2026-08-13 15:02:15,793	INFO trainable.py:790 -- Restored on 127.0.0.1 from checkpoint: /Users/agata/Westlake_Proj/results/lambda_ablation_mlp/lam_1/seed_101/PPO_2026-08-13_02-19-17/PPO_SocialHomeostasis_fullobs_549cd_00000_0_2026-08-13_02-19-17/checkpoint_001500
+2026-08-13 15:02:15,793	INFO trainable.py:799 -- Current state after restoring: {'_iteration': 1500, '_timesteps_total': None, '_time_total': 5450.164294719696, '_episodes_total': 20000}
+
+rollout seed          : 7777
+model                 : mlp2 (from params.json)
+
+seed = 7777   (reproduce this exact run with --seed 7777)
+PPO: inherited defaults (no overrides)
+isolation_schedule = random
+agent1 is now mapped to policy1
+agent2 is now mapped to policy2
+checkpoint rates match current_config_xy.py
+
+checkpoint            : /Users/agata/Westlake_Proj/results/lambda_ablation_mlp/lam_1/seed_101/PPO_2026-08-13_02-19-17/PPO_SocialHomeostasis_fullobs_549cd_00000_0_2026-08-13_02-19-17/checkpoint_001500
+episodes per condition: 60
+episode length        : 300
+conditions            : (0, 1, 3, 5)
+
+  0d done (60 episodes)
+  1d done (60 episodes)
+  3d done (60 episodes)
+  5d done (60 episodes)
+
+cached rollouts to /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/rollouts.npz (replot with --reuse)
+
+trace-vs-env cross-check: 0 mismatch(es) over 240 episodes
+
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/01_total_contact.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/02_mean_distance.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/03_contact_raster.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/04_bout_count.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/05_bout_duration.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/06_latency.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/07_satiation.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/08_initial_need.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/09_hazard.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/00_overview.png
+
+ cond   contact    dist   bouts  bout_len  latency  init_need
+--------------------------------------------------------------
+   0d      42.2    0.92    5.48       7.9     24.6       0.20
+   1d      64.3    0.81    5.50      11.8      4.5       0.46
+   3d      90.2    0.72    5.15      17.9      4.9       0.76
+   5d     101.2    0.69    4.90      21.2      5.2       0.89
+
+ cond   h_g tau  h_g floor  h_c slope/100  bins fit
+----------------------------------------------------
+   0d        48      0.020         -0.004        12
+   1d         9      0.019          0.045        12
+   3d         9      0.020          0.056        11
+   5d         8      0.020          0.063        11
+
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed101/summary.json
+TensorBoard images written to /Users/agata/Westlake_Proj/report/liu_panels_arch/tb/mlp_lam1_seed101

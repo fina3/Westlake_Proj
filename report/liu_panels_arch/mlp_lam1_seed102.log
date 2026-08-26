@@ -1,0 +1,74 @@
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+/Users/agata/miniconda3/envs/marl/lib/python3.10/site-packages/ray/air/_internal/remote_storage.py:4: UserWarning: pkg_resources is deprecated as an API. See https://setuptools.pypa.io/en/latest/pkg_resources.html. The pkg_resources package is slated for removal as early as 2025-11-30. Refrain from using this package or pin to Setuptools<81.
+  from pkg_resources import packaging
+I0813 15:02:47.806144  972963 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:47.817077  972991 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:48.454371  973069 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+I0813 15:02:48.465322  973094 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+2026-08-13 15:02:48,691	INFO worker.py:1538 -- Started a local Ray instance.
+I0813 15:02:50.263341  972786 fork_posix.cc:71] Other threads are currently calling into gRPC, skipping fork() handlers
+I0813 15:02:50.273131  973693 ev_poll_posix.cc:593] FD from fork parent still in poll list: fd(10, generation: 1)
+2026-08-13 15:02:51,130	INFO algorithm.py:501 -- Current log_level is WARN. For more information, set 'log_level': 'INFO' / 'DEBUG' or use the -v and -vv flags.
+2026-08-13 15:02:51,134	WARNING env.py:247 -- Your MultiAgentEnv <SocialHomeostasis_fullobs instance> does not have some or all of the needed base-class attributes! Make sure you call `super().__init__` from within your MutiAgentEnv's constructor. This will raise an error in the future.
+/Users/agata/miniconda3/envs/marl/lib/python3.10/site-packages/gym/core.py:172: DeprecationWarning: [33mWARN: Function `env.seed(seed)` is marked as deprecated and will be removed in the future. Please use `env.reset(seed=seed) instead.[0m
+  deprecation(
+2026-08-13 15:02:51,138	WARNING catalog.py:637 -- Custom ModelV2 should accept all custom options as **kwargs, instead of expecting them in config['custom_model_config']!
+2026-08-13 15:02:51,146	WARNING catalog.py:637 -- Custom ModelV2 should accept all custom options as **kwargs, instead of expecting them in config['custom_model_config']!
+2026-08-13 15:02:51,148	WARNING util.py:66 -- Install gputil for GPU system monitoring.
+2026-08-13 15:02:51,153	WARNING algorithm_config.py:488 -- Cannot create PPOConfig from given `config_dict`! Property __stdout_file__ not supported.
+2026-08-13 15:02:51,334	INFO trainable.py:790 -- Restored on 127.0.0.1 from checkpoint: /Users/agata/Westlake_Proj/results/lambda_ablation_mlp/lam_1/seed_102/PPO_2026-08-13_03-51-02/PPO_SocialHomeostasis_fullobs_25a8f_00000_0_2026-08-13_03-51-02/checkpoint_001500
+2026-08-13 15:02:51,334	INFO trainable.py:799 -- Current state after restoring: {'_iteration': 1500, '_timesteps_total': None, '_time_total': 5522.778788328171, '_episodes_total': 20000}
+
+rollout seed          : 7777
+model                 : mlp2 (from params.json)
+
+seed = 7777   (reproduce this exact run with --seed 7777)
+PPO: inherited defaults (no overrides)
+isolation_schedule = random
+agent1 is now mapped to policy1
+agent2 is now mapped to policy2
+checkpoint rates match current_config_xy.py
+
+checkpoint            : /Users/agata/Westlake_Proj/results/lambda_ablation_mlp/lam_1/seed_102/PPO_2026-08-13_03-51-02/PPO_SocialHomeostasis_fullobs_25a8f_00000_0_2026-08-13_03-51-02/checkpoint_001500
+episodes per condition: 60
+episode length        : 300
+conditions            : (0, 1, 3, 5)
+
+  0d done (60 episodes)
+  1d done (60 episodes)
+  3d done (60 episodes)
+  5d done (60 episodes)
+
+cached rollouts to /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/rollouts.npz (replot with --reuse)
+
+trace-vs-env cross-check: 0 mismatch(es) over 240 episodes
+
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/01_total_contact.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/02_mean_distance.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/03_contact_raster.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/04_bout_count.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/05_bout_duration.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/06_latency.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/07_satiation.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/08_initial_need.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/09_hazard.png
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/00_overview.png
+
+ cond   contact    dist   bouts  bout_len  latency  init_need
+--------------------------------------------------------------
+   0d      39.6    0.95    5.93       6.8     25.4       0.20
+   1d      62.7    0.84    6.45      10.0      5.5       0.46
+   3d      87.8    0.75    5.88      15.5      5.7       0.76
+   5d      98.6    0.73    5.58      18.4      7.8       0.89
+
+ cond   h_g tau  h_g floor  h_c slope/100  bins fit
+----------------------------------------------------
+   0d         2      0.022         -0.008        12
+   1d         8      0.022          0.044        12
+   3d         8      0.022          0.063        11
+   5d        33      0.020          0.067        12
+
+wrote /Users/agata/Westlake_Proj/report/liu_panels_arch/mlp_lam1_seed102/summary.json
+TensorBoard images written to /Users/agata/Westlake_Proj/report/liu_panels_arch/tb/mlp_lam1_seed102

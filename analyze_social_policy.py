@@ -105,6 +105,33 @@ def trained_env_config(ck_path):
     return resolved
 
 
+def trained_model(ck_path):
+    """The custom_model the checkpoint was actually trained with.
+
+    Same failure as trained_env_config guards against, one layer up: get_config
+    builds the model block from the file, so evaluating an mlp2 checkpoint
+    under the rnn2 default builds the wrong network. That one at least fails
+    loudly, on a state-dict mismatch - but only because the two architectures
+    happen to have differently named parameters, which is luck rather than a
+    guarantee.
+
+    Returns None when there is nothing to read - every run before 2026-08-13
+    predates the flag - so callers fall back to the rnn2 default those runs
+    were all trained under.
+    """
+    for pattern in ("params.json", "*/params.json", "*/*/params.json"):
+        hits = sorted(glob.glob(os.path.join(ck_path, pattern)))
+        if hits:
+            break
+    else:
+        return None
+    if not hits:
+        return None
+
+    with open(hits[0]) as fh:
+        return json.load(fh).get("model", {}).get("custom_model")
+
+
 def apply_trained_env_config(env_config, ck_path, overrides=None):
     """Overlay the checkpoint's rates onto env_config, announcing any change.
 

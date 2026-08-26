@@ -168,6 +168,18 @@ def get_args():
         "HOMEOSTASIS_CONFIG ('random').",
     )
 
+    parser.add_argument(
+        "--model",
+        type=str,
+        choices=["rnn2", "mlp2"],
+        default="rnn2",
+        help="Policy network. 'rnn2' is the inherited one-layer Elman ReLU RNN, "
+        "unmodified since the fork point and the default for every run so far. "
+        "'mlp2' is a feedforward control with the same 78,086 parameters, for "
+        "the report/HYPERPARAMETERS.md 6 question of whether the recurrence is "
+        "doing anything under _fullobs. Recorded in params.json either way.",
+    )
+
     # --- PPO optimisation overrides -------------------------------------- #
     # All default to None, meaning "use PPO_CONFIG in current_config_xy.py",
     # which holds the inherited RLlib defaults. Passing any of these records

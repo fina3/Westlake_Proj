@@ -40,6 +40,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
 CONDITION = "SocialHomeostasis_fullobs"
 TWO_DYNAMIC_CONDITION = "SocialHomeostasisTwoDynamic_fullobs"
@@ -140,11 +141,47 @@ def parse_args():
         help="one subdirectory per seed is created under here",
     )
     p.add_argument(
+        "--model",
+        type=str,
+        choices=["rnn2", "mlp2"],
+        default="rnn2",
+        help="policy network for every arm in this sweep (train.py --model). "
+        "Not a sweep dimension: an architecture is the thing a whole sweep is "
+        "run under, so cross it by running the sweep twice and comparing "
+        "results_roots, which is how report/HYPERPARAMETERS.md 6 is answered.",
+    )
+    p.add_argument(
+        "--wait_for",
+        type=int,
+        default=None,
+        help="pid to wait on before starting, normally the run_seeds.py runner "
+        "already on the machine. Two trainers measured ~15 s/iter against "
+        "~3.7 s/iter for one, so queueing beats competing. Omit to start now.",
+    )
+    p.add_argument(
+        "--poll",
+        type=int,
+        default=60,
+        help="seconds between checks on --wait_for",
+    )
+    p.add_argument(
         "--no_detach",
         action="store_true",
         help="stay in the caller's session, e.g. to watch a short run",
     )
     return p.parse_args()
+
+
+def pid_alive(pid):
+    """Signal 0 checks for existence without delivering anything."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # Exists, owned by somebody else. Not ours to wait on, but alive.
+        return True
+    return True
 
 
 def stamp():
@@ -226,10 +263,18 @@ def main():
 
     with open(summary_path, "a", buffering=1) as summary:
         summary.write(f"[{stamp()}] pid {os.getpid()} sid {os.getsid(0)} "
-                      f"{args.condition} "
+                      f"{args.condition} model {args.model} "
                       f"seeds {args.seeds} x {args.train_iter} iters"
                       + (f" x {swept_prefix} {arms}" if arms != [None] else "")
                       + "\n")
+
+        # Waiting inside the detached process, not before detaching, so the
+        # launching shell returns immediately and the wait survives it.
+        if args.wait_for:
+            summary.write(f"[{stamp()}] waiting on pid {args.wait_for}\n")
+            while pid_alive(args.wait_for):
+                time.sleep(args.poll)
+            summary.write(f"[{stamp()}] pid {args.wait_for} gone, starting\n")
 
         # Arms are sequential inside this one detached process on purpose.
         # Launching a runner per arm would put them on the CPU together, and
@@ -258,6 +303,7 @@ def main():
                     "--num_gpus", "0",
                     "--seed", str(seed),
                     "--checkpoint_frequency", "10",
+                    "--model", args.model,
                 ]
                 if rate is not None:
                     cmd += [swept_flag, repr(float(rate))]

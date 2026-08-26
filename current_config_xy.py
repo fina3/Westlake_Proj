@@ -12,6 +12,7 @@ from ray.rllib.models import ModelCatalog
 from ray.rllib.agents.ppo import PPOTorchPolicy
 from Customcallback import CustomCallbacks, SocialCallbacks
 from simple_rnn_v2_3_2 import AnotherTorchRNNModel
+from simple_mlp import MatchedMLPModel
 import torch
 
 
@@ -260,6 +261,7 @@ def get_config(args):
         raise ValueError(f"Environment '{args.condition}' not found.")
 
     ModelCatalog.register_custom_model("rnn2", AnotherTorchRNNModel)
+    ModelCatalog.register_custom_model("mlp2", MatchedMLPModel)
 
     policies = {
         "policy1": (PPOTorchPolicy, env.observation_space, env.action_space, {}),
@@ -347,7 +349,14 @@ def get_config(args):
                 ),
             },
             "model": {
-                "custom_model": "rnn2",
+                # getattr, not args.model: evaluate_events.py and the other four
+                # evaluation scripts build their own Namespace and would raise
+                # AttributeError on a plain attribute access. The default keeps
+                # every existing checkpoint loading the architecture it was
+                # trained with. An mlp2 checkpoint evaluated through those
+                # scripts fails on a state-dict mismatch until they learn the
+                # flag - loudly, not silently.
+                "custom_model": getattr(args, "model", "rnn2"),
                 "max_seq_len": max_seq_len,
                 "custom_model_config": {
                     "rnn_hidden_size": 256,
